@@ -12,6 +12,7 @@ func _ready() -> void:
 	_build_village()
 	_build_forest()
 	_build_roads()
+	_build_props()
 	_build_lamps()
 	_build_snow()
 	_build_hud()
@@ -31,7 +32,7 @@ func _mat(color: Color, roughness := 0.9, metallic := 0.0) -> StandardMaterial3D
 func _build_environment() -> void:
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-38, -35, 0)
-	sun.light_energy = 1.35
+	sun.light_energy = 1.55
 	sun.light_color = Color(1, 0.9, 0.75)
 	sun.shadow_enabled = true
 	sun.shadow_blur = 1.6
@@ -54,7 +55,9 @@ func _build_environment() -> void:
 	e.fog_enabled = true
 	e.fog_light_color = Color(0.84, 0.88, 0.89)
 	e.fog_density = 0.00012
-	e.tonemap_exposure = 0.82
+	e.tonemap_exposure = 0.72
+	e.ambient_light_energy = 0.55
+	e.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	e.adjustment_enabled = true
 	e.adjustment_contrast = 1.12
 	e.adjustment_saturation = 1.18
@@ -163,6 +166,9 @@ func _build_village() -> void:
 		roof_mi.material_override = _mat(Color(0.23, 0.18, 0.14), 0.95)
 		house.add_child(roof_mi)
 		_box(house, Vector3(10.2, 0.35, 12.2), Vector3(0, 6.15, 0), roof)
+		_box(house, Vector3(0.9, 2.2, 0.9), Vector3(2.6, 8.2, -2.5), _mat(Color(0.48, 0.42, 0.38), 1.0))
+		_box(house, Vector3(1.3, 2.6, 0.12), Vector3(0, 1.3, 5.56), _mat(Color(0.16, 0.11, 0.08), 0.9))
+		_box(house, Vector3(4.5, 0.25, 2.2), Vector3(0, 2.9, 6.4), _mat(Color(0.30, 0.21, 0.14), 0.92))
 		for w in 4:
 			_box(house, Vector3(1, 1.2, 0.1), Vector3(-3 + w * 2, 3.2, 5.56), window_mat)
 		var col := CollisionShape3D.new()
@@ -177,7 +183,9 @@ func _build_village() -> void:
 func _build_forest() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7
-	var pine := _mat(Color(0.12, 0.23, 0.18), 0.96)
+	var pine := _mat(Color(0.10, 0.22, 0.16), 0.96)
+	var pine2 := _mat(Color(0.14, 0.28, 0.19), 0.96)
+	var pine_snow := _mat(Color(0.88, 0.91, 0.92), 0.95)
 	var trunk := _mat(Color(0.29, 0.22, 0.17), 1.0)
 	for i in 700:
 		var angle := rng.randf() * TAU
@@ -206,7 +214,7 @@ func _build_forest() -> void:
 			cm.radial_segments = 9
 			cone.mesh = cm
 			cone.position.y = (4.6 + layer * 2.2) * s
-			cone.material_override = pine
+			cone.material_override = pine_snow if layer == 2 and rng.randf() < 0.55 else (pine2 if rng.randf() < 0.4 else pine)
 			tree.add_child(cone)
 
 func _build_car() -> VehicleBody3D:
@@ -254,7 +262,33 @@ func _build_car() -> VehicleBody3D:
 	spare_cover.position = Vector3(0, 0.95, -2.56)
 	spare_cover.material_override = paint
 	body.add_child(spare_cover)
+	var head := _mat(Color(1, 0.94, 0.82), 0.25)
+	head.emission_enabled = true
+	head.emission = Color(1, 0.88, 0.62)
+	head.emission_energy_multiplier = 2.2
+	for sx in [-0.78, 0.78]:
+		var lamp := MeshInstance3D.new()
+		var lamp_mesh := CylinderMesh.new()
+		lamp_mesh.top_radius = 0.21
+		lamp_mesh.bottom_radius = 0.21
+		lamp_mesh.height = 0.08
+		lamp.mesh = lamp_mesh
+		lamp.rotation.x = PI / 2
+		lamp.position = Vector3(sx, 0.82, 2.46)
+		lamp.material_override = head
+		body.add_child(lamp)
+		var spot := SpotLight3D.new()
+		spot.position = Vector3(sx, 0.82, 2.5)
+		spot.rotation_degrees = Vector3(-4, 180, 0)
+		spot.light_color = Color(1, 0.9, 0.74)
+		spot.light_energy = 1.2
+		spot.spot_range = 42.0
+		spot.spot_angle = 24.0
+		body.add_child(spot)
 	for sx in [-1.0, 1.0]:
+		_box(body, Vector3(0.16, 0.34, 0.24), Vector3(sx * 1.18, 1.35, 0.82), paint)
+		for pz in [0.78, -0.18, -1.18, -2.05]:
+			_box(body, Vector3(0.07, 0.95, 0.14), Vector3(sx * 0.97, 1.45, pz), paint)
 		_box(body, Vector3(0.09, 0.09, 2.8), Vector3(sx * 0.78, 2.12, -0.62), black)
 		_box(body, Vector3(0.3, 0.09, 2.5), Vector3(sx * 1.08, 0.08, -0.1), black)
 	var col := CollisionShape3D.new()
@@ -313,6 +347,34 @@ func _process(_delta: float) -> void:
 
 
 var speed_label: Label
+
+func _build_props() -> void:
+	var fence := _mat(Color(0.32, 0.23, 0.15), 0.95)
+	var rock := _mat(Color(0.42, 0.45, 0.48), 1.0)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 99
+	for i in range(-190, 211, 14):
+		_box(self, Vector3(0.14, 1.0, 0.14), Vector3(28.0, 0.5, i), fence)
+		_box(self, Vector3(0.14, 1.0, 0.14), Vector3(52.0, 0.5, i), fence)
+	_box(self, Vector3(0.1, 0.14, 400), Vector3(28.0, 0.85, 10), fence)
+	_box(self, Vector3(0.1, 0.14, 400), Vector3(52.0, 0.85, 10), fence)
+	for i in 90:
+		var x := rng.randf_range(-520.0, 520.0)
+		var z := rng.randf_range(-520.0, 520.0)
+		if Vector2(x, z).length() < 210.0:
+			continue
+		var r := MeshInstance3D.new()
+		var sphere := SphereMesh.new()
+		var sc := rng.randf_range(0.7, 2.6)
+		sphere.radius = sc
+		sphere.height = sc * 1.5
+		sphere.radial_segments = 7
+		sphere.rings = 5
+		r.mesh = sphere
+		r.position = Vector3(x, _height(x, z) + sc * 0.35, z)
+		r.rotation = Vector3(rng.randf(), rng.randf() * TAU, rng.randf())
+		r.material_override = rock
+		add_child(r)
 
 func _build_roads() -> void:
 	var road_mat := _mat(Color(0.70, 0.74, 0.78), 0.5)
