@@ -17,6 +17,8 @@ func _ready() -> void:
 	_build_snow()
 	_build_hud()
 	_build_challenges()
+	_load_save()
+	_build_home()
 	car = _build_car()
 	camera = Camera3D.new()
 	camera.fov = 62.0
@@ -346,7 +348,12 @@ func _physics_process(delta: float) -> void:
 		elif challenge_label:
 			var medal := "GOLD" if challenge_time <= 54.0 else ("SILVER" if challenge_time <= 68.0 else ("BRONZE" if challenge_time <= 85.0 else "FINISH"))
 			challenge_label.text = "%s  %.1fs  +1200 credits" % [medal, challenge_time]
+			save_data["credits"] = int(save_data.get("credits", 2500)) + 1200
+			save_data["xp"] = int(save_data.get("xp", 0)) + 180
+			_persist()
 			challenge_time = -2.0
+	if Input.is_key_pressed(KEY_G) and garage_label:
+		garage_label.text = "GARAGE  %s  Level %d  XP %d  Credits %d\nCars: Alpen G Offroad (owned)\nKestrel Hatch R 18000 Lv2 | Vostok Sedan 26000 Lv3\nPress G near home" % [save_data.get("name", "Ilyan"), int(save_data.get("level", 1)), int(save_data.get("xp", 0)), int(save_data.get("credits", 2500))]
 	if Input.is_key_pressed(KEY_R):
 		car.global_position = Vector3(40, 1.2, 205)
 		car.linear_velocity = Vector3.ZERO
@@ -369,6 +376,8 @@ func _process(_delta: float) -> void:
 
 
 var speed_label: Label
+var save_data := {"name": "Ilyan", "level": 1, "xp": 0, "credits": 2500, "medals": {}}
+var garage_label: Label
 var challenge_label: Label
 var challenge_time := -1.0
 var checkpoints: Array = []
@@ -508,6 +517,12 @@ func _build_hud() -> void:
 	challenge_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	challenge_label.position = Vector2(-260, 22)
 	layer.add_child(challenge_label)
+	garage_label = Label.new()
+	garage_label.text = ""
+	garage_label.add_theme_font_size_override("font_size", 20)
+	garage_label.add_theme_color_override("font_color", Color(0.96, 0.94, 0.89))
+	garage_label.position = Vector2(24, 240)
+	layer.add_child(garage_label)
 	var title := Label.new()
 	title.text = "SNOW RALLY"
 	title.add_theme_font_size_override("font_size", 22)
@@ -526,3 +541,41 @@ func _build_challenges() -> void:
 		_box(self, Vector3(0.22, 7.0, 0.22), pos + Vector3(0, 3.5, 0), gold)
 		_box(self, Vector3(2.6, 1.1, 0.08), pos + Vector3(1.3, 6.3, 0), gold)
 	checkpoints = [Vector3(40, 0, 40), Vector3(40, 0, -60), Vector3(-60, 0, -60), Vector3(-60, 0, 60), Vector3(40, 0, 120)]
+
+
+func _load_save() -> void:
+	if FileAccess.file_exists("user://save.json"):
+		var parsed = JSON.parse_string(FileAccess.get_file_as_string("user://save.json"))
+		if parsed is Dictionary:
+			save_data = parsed
+
+func _persist() -> void:
+	var f := FileAccess.open("user://save.json", FileAccess.WRITE)
+	if f:
+		f.store_string(JSON.stringify(save_data))
+
+func _build_home() -> void:
+	var home := Node3D.new()
+	home.position = Vector3(58, 0, 224)
+	add_child(home)
+	var wood := _mat(Color(0.36, 0.25, 0.17), 0.92)
+	_box(home, Vector3(11, 6, 10), Vector3(0, 3, 0), wood)
+	var roof_mi := MeshInstance3D.new()
+	var prism := PrismMesh.new()
+	prism.size = Vector3(12, 3.4, 11)
+	roof_mi.mesh = prism
+	roof_mi.position = Vector3(0, 7.7, 0)
+	roof_mi.material_override = _mat(Color(0.23, 0.18, 0.14), 0.95)
+	home.add_child(roof_mi)
+	# Attached garage with roller door facing road.
+	_box(home, Vector3(7, 4.2, 8), Vector3(-8.5, 2.1, 0), _mat(Color(0.42, 0.36, 0.30), 0.9))
+	_box(home, Vector3(5.4, 3.4, 0.18), Vector3(-8.5, 1.7, -4.05), _mat(Color(0.62, 0.64, 0.66), 0.55, 0.35))
+	for i in 5:
+		_box(home, Vector3(5.4, 0.08, 0.2), Vector3(-8.5, 0.5 + i * 0.65, -4.16), _mat(Color(0.30, 0.32, 0.34), 0.7))
+	var sign := Label3D.new()
+	sign.text = str(save_data.get("name", "Ilyan")).to_upper()
+	sign.font_size = 96
+	sign.modulate = Color(0.85, 0.72, 0.42)
+	sign.position = Vector3(0, 4.6, -5.2)
+	sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	home.add_child(sign)
