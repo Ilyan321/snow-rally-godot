@@ -13,7 +13,7 @@ func _ready() -> void:
 	_build_forest()
 	_build_roads()
 	_build_props()
-	_contact_ao(self, Vector3(58, 0.05, 224), 9.0, 0.28)
+	_contact_ao(self, Vector3(82, 0.05, 232), 9.0, 0.28)
 	_build_lamps()
 	_build_snow()
 	_build_hud()
@@ -628,7 +628,7 @@ func _persist() -> void:
 
 func _build_home() -> void:
 	var home := Node3D.new()
-	home.position = Vector3(58, 0, 224)
+	home.position = Vector3(82, 0, 232)
 	add_child(home)
 	var wood := _mat(Color(0.36, 0.25, 0.17), 0.92)
 	_box(home, Vector3(11, 6, 10), Vector3(0, 3, 0), wood)
