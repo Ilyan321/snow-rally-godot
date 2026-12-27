@@ -27,7 +27,7 @@ func _mat(color: Color, roughness := 0.9, metallic := 0.0) -> StandardMaterial3D
 func _build_environment() -> void:
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-38, -35, 0)
-	sun.light_energy = 2.6
+	sun.light_energy = 1.35
 	sun.light_color = Color(1, 0.9, 0.75)
 	sun.shadow_enabled = true
 	add_child(sun)
@@ -36,14 +36,18 @@ func _build_environment() -> void:
 	e.background_mode = Environment.BG_SKY
 	var sky := Sky.new()
 	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.24, 0.44, 0.62)
+	sky_mat.sky_top_color = Color(0.16, 0.36, 0.58)
 	sky_mat.sky_horizon_color = Color(0.95, 0.91, 0.84)
 	sky.sky_material = sky_mat
 	e.sky = sky
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	e.fog_enabled = true
 	e.fog_light_color = Color(0.84, 0.88, 0.89)
-	e.fog_density = 0.00035
+	e.fog_density = 0.00012
+	e.tonemap_exposure = 0.82
+	e.adjustment_enabled = true
+	e.adjustment_contrast = 1.12
+	e.adjustment_saturation = 1.18
 	e.tonemap_mode = Environment.TONE_MAPPER_ACES
 	e.glow_enabled = true
 	env.environment = e
@@ -76,7 +80,7 @@ func _build_terrain() -> void:
 	var body := StaticBody3D.new()
 	var mi := MeshInstance3D.new()
 	mi.mesh = am
-	mi.material_override = _mat(Color(0.94, 0.93, 0.90), 0.92)
+	mi.material_override = _mat(Color(0.78, 0.82, 0.86), 0.92)
 	body.add_child(mi)
 	var col := CollisionShape3D.new()
 	col.shape = am.create_trimesh_shape()
@@ -170,6 +174,10 @@ func _build_car() -> VehicleBody3D:
 	body.position = Vector3(40, 2.0, 205)
 	body.rotation.y = PI
 	body.mass = 1800.0
+	body.center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
+	body.center_of_mass = Vector3(0, -0.55, 0)
+	body.angular_damp = 2.4
+	body.linear_damp = 0.12
 	add_child(body)
 	var paint := _mat(Color(0.95, 0.94, 0.91), 0.32, 0.12)
 	var glass := _mat(Color(0.04, 0.07, 0.09), 0.08, 0.4)
@@ -186,7 +194,10 @@ func _build_car() -> VehicleBody3D:
 		var wheel := VehicleWheel3D.new()
 		wheel.position = pos
 		wheel.wheel_radius = 0.42
-		wheel.wheel_friction_slip = 2.2
+		wheel.wheel_friction_slip = 3.2
+		wheel.suspension_travel = 0.18
+		wheel.damping_compression = 0.85
+		wheel.damping_relaxation = 0.9
 		wheel.suspension_stiffness = 55.0
 		wheel.use_as_steering = pos.z > 0
 		wheel.use_as_traction = true
@@ -211,7 +222,7 @@ func _physics_process(delta: float) -> void:
 	var target := steer_input * (0.35 + 0.65 * clampf(1.0 - speed / 55.0, 0.0, 1.0))
 	steer = move_toward(steer, target, 2.2 * delta)
 	car.steering = steer * 0.55
-	car.engine_force = throttle * 5200.0
+	car.engine_force = throttle * 3400.0
 	car.brake = 28.0 if Input.is_key_pressed(KEY_SPACE) else 0.0
 	if Input.is_key_pressed(KEY_R):
 		car.global_position = Vector3(40, 1.2, 205)
