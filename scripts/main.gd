@@ -11,6 +11,10 @@ func _ready() -> void:
 	_build_terrain()
 	_build_village()
 	_build_forest()
+	_build_roads()
+	_build_lamps()
+	_build_snow()
+	_build_hud()
 	car = _build_car()
 	camera = Camera3D.new()
 	camera.fov = 62.0
@@ -122,7 +126,14 @@ func _build_village() -> void:
 		house.rotation.y = rng.randf() * PI
 		add_child(house)
 		_box(house, Vector3(9, 6, 11), Vector3(0, 3, 0), wood)
-		_box(house, Vector3(10, 0.5, 12), Vector3(0, 6.4, 0), roof)
+		var roof_mi := MeshInstance3D.new()
+		var prism := PrismMesh.new()
+		prism.size = Vector3(10, 3.2, 12)
+		roof_mi.mesh = prism
+		roof_mi.position = Vector3(0, 7.6, 0)
+		roof_mi.material_override = _mat(Color(0.23, 0.18, 0.14), 0.95)
+		house.add_child(roof_mi)
+		_box(house, Vector3(10.2, 0.35, 12.2), Vector3(0, 6.15, 0), roof)
 		for w in 4:
 			_box(house, Vector3(1, 1.2, 0.1), Vector3(-3 + w * 2, 3.2, 5.56), window_mat)
 		var col := CollisionShape3D.new()
@@ -184,6 +195,39 @@ func _build_car() -> VehicleBody3D:
 	_box(body, Vector3(2.02, 1.15, 4.72), Vector3(0, 0.55, 0), paint)
 	_box(body, Vector3(1.9, 0.95, 3.05), Vector3(0, 1.45, -0.62), glass)
 	_box(body, Vector3(1.94, 0.13, 3.14), Vector3(0, 1.98, -0.62), paint)
+	var black := _mat(Color(0.08, 0.09, 0.10), 0.8)
+	_box(body, Vector3(2.08, 0.44, 0.3), Vector3(0, 0.25, 2.42), black)
+	_box(body, Vector3(2.08, 0.44, 0.3), Vector3(0, 0.25, -2.42), black)
+	_box(body, Vector3(1.5, 0.62, 0.1), Vector3(0, 0.75, 2.38), black)
+	var tail := _mat(Color(0.75, 0.08, 0.08), 0.35)
+	tail.emission_enabled = true
+	tail.emission = Color(0.9, 0.1, 0.1)
+	tail.emission_energy_multiplier = 1.4
+	_box(body, Vector3(0.55, 0.18, 0.08), Vector3(-0.68, 0.72, -2.39), tail)
+	_box(body, Vector3(0.55, 0.18, 0.08), Vector3(0.68, 0.72, -2.39), tail)
+	var spare := MeshInstance3D.new()
+	var spare_mesh := CylinderMesh.new()
+	spare_mesh.top_radius = 0.52
+	spare_mesh.bottom_radius = 0.52
+	spare_mesh.height = 0.28
+	spare.mesh = spare_mesh
+	spare.rotation.x = PI / 2
+	spare.position = Vector3(0, 0.95, -2.55)
+	spare.material_override = black
+	body.add_child(spare)
+	var spare_cover := MeshInstance3D.new()
+	var cover_mesh := CylinderMesh.new()
+	cover_mesh.top_radius = 0.44
+	cover_mesh.bottom_radius = 0.44
+	cover_mesh.height = 0.3
+	spare_cover.mesh = cover_mesh
+	spare_cover.rotation.x = PI / 2
+	spare_cover.position = Vector3(0, 0.95, -2.56)
+	spare_cover.material_override = paint
+	body.add_child(spare_cover)
+	for sx in [-1.0, 1.0]:
+		_box(body, Vector3(0.09, 0.09, 2.8), Vector3(sx * 0.78, 2.12, -0.62), black)
+		_box(body, Vector3(0.3, 0.09, 2.5), Vector3(sx * 1.08, 0.08, -0.1), black)
 	var col := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
 	shape.size = Vector3(2.02, 1.6, 4.72)
@@ -235,3 +279,88 @@ func _process(_delta: float) -> void:
 	var desired := car.global_position - car.global_transform.basis.z * 9.2 + Vector3.UP * 3.1
 	camera.global_position = camera.global_position.lerp(desired, 0.08)
 	camera.look_at(car.global_position + car.global_transform.basis.z * 6.5 + Vector3.UP * 1.35)
+	if speed_label:
+		speed_label.text = "%d km/h" % int(car.linear_velocity.length() * 3.6)
+
+
+var speed_label: Label
+
+func _build_roads() -> void:
+	var road_mat := _mat(Color(0.62, 0.66, 0.70), 0.55)
+	# Village main street + ring segments as flat ribbons slightly above snow.
+	_box(self, Vector3(9, 0.08, 420), Vector3(40, 0.06, 0), road_mat)
+	_box(self, Vector3(420, 0.08, 9), Vector3(0, 0.06, 0), road_mat)
+	_box(self, Vector3(9, 0.08, 520), Vector3(-210, 0.06, 60), road_mat)
+	_box(self, Vector3(520, 0.08, 9), Vector3(0, 0.06, 430), road_mat)
+	var pole_mat := _mat(Color(0.85, 0.35, 0.12), 0.7)
+	for i in range(-200, 221, 40):
+		_box(self, Vector3(0.18, 1.6, 0.18), Vector3(45.5, 0.8, i), pole_mat)
+		_box(self, Vector3(0.18, 1.6, 0.18), Vector3(34.5, 0.8, i), pole_mat)
+
+func _build_lamps() -> void:
+	var pole := _mat(Color(0.12, 0.13, 0.14), 0.7, 0.4)
+	var bulb := _mat(Color(1, 0.85, 0.58), 0.3)
+	bulb.emission_enabled = true
+	bulb.emission = Color(1, 0.72, 0.36)
+	bulb.emission_energy_multiplier = 2.6
+	for i in range(-180, 221, 60):
+		for sx in [34.0, 46.0]:
+			var lamp := Node3D.new()
+			lamp.position = Vector3(sx, 0, i)
+			add_child(lamp)
+			_box(lamp, Vector3(0.16, 5.2, 0.16), Vector3(0, 2.6, 0), pole)
+			var b := MeshInstance3D.new()
+			var sphere := SphereMesh.new()
+			sphere.radius = 0.34
+			sphere.height = 0.68
+			b.mesh = sphere
+			b.position = Vector3(0, 5.35, 0)
+			b.material_override = bulb
+			lamp.add_child(b)
+			var light := OmniLight3D.new()
+			light.position = Vector3(0, 5.3, 0)
+			light.light_color = Color(1, 0.76, 0.45)
+			light.light_energy = 0.7
+			light.omni_range = 16.0
+			lamp.add_child(light)
+
+func _build_snow() -> void:
+	var particles := GPUParticles3D.new()
+	particles.amount = 900
+	particles.lifetime = 6.0
+	particles.visibility_aabb = AABB(Vector3(-80, -10, -80), Vector3(160, 60, 160))
+	var pm := ParticleProcessMaterial.new()
+	pm.direction = Vector3(0.25, -1, 0.1)
+	pm.spread = 18.0
+	pm.initial_velocity_min = 2.0
+	pm.initial_velocity_max = 4.5
+	pm.gravity = Vector3(0, -1.2, 0)
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	pm.emission_box_extents = Vector3(70, 25, 70)
+	particles.process_material = pm
+	var quad := QuadMesh.new()
+	quad.size = Vector2(0.09, 0.09)
+	var qm := _mat(Color(1, 1, 1), 1.0)
+	qm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	qm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	quad.material = qm
+	particles.draw_pass_1 = quad
+	particles.position = Vector3(40, 28, 205)
+	add_child(particles)
+
+func _build_hud() -> void:
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	speed_label = Label.new()
+	speed_label.text = "0 km/h"
+	speed_label.add_theme_font_size_override("font_size", 42)
+	speed_label.add_theme_color_override("font_color", Color(0.96, 0.94, 0.89))
+	speed_label.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	speed_label.position = Vector2(-190, -90)
+	layer.add_child(speed_label)
+	var title := Label.new()
+	title.text = "SNOW RALLY"
+	title.add_theme_font_size_override("font_size", 22)
+	title.add_theme_color_override("font_color", Color(0.96, 0.94, 0.89))
+	title.position = Vector2(24, 18)
+	layer.add_child(title)
