@@ -469,6 +469,18 @@ func _build_hud() -> void:
 	speed_label.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	speed_label.position = Vector2(-190, -90)
 	layer.add_child(speed_label)
+	var map_bg := ColorRect.new()
+	map_bg.color = Color(0.08, 0.10, 0.12, 0.72)
+	map_bg.position = Vector2(18, 52)
+	map_bg.size = Vector2(150, 150)
+	layer.add_child(map_bg)
+	var map_label := Label.new()
+	map_label.name = "MapLabel"
+	map_label.text = "MAP"
+	map_label.add_theme_font_size_override("font_size", 14)
+	map_label.add_theme_color_override("font_color", Color(0.85, 0.72, 0.42))
+	map_label.position = Vector2(26, 56)
+	layer.add_child(map_label)
 	var title := Label.new()
 	title.text = "SNOW RALLY"
 	title.add_theme_font_size_override("font_size", 22)
