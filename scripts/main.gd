@@ -16,6 +16,7 @@ func _ready() -> void:
 	_build_lamps()
 	_build_snow()
 	_build_hud()
+	_build_challenges()
 	car = _build_car()
 	camera = Camera3D.new()
 	camera.fov = 62.0
@@ -331,6 +332,21 @@ func _physics_process(delta: float) -> void:
 	car.steering = steer * 0.55
 	car.engine_force = throttle * 3400.0
 	car.brake = 28.0 if Input.is_key_pressed(KEY_SPACE) else 0.0
+	if Input.is_key_pressed(KEY_E) and challenge_time < 0.0 and car.global_position.distance_to(Vector3(40, 0, 120)) < 26.0:
+		challenge_time = 0.0
+		next_checkpoint = 0
+	if challenge_time >= 0.0:
+		challenge_time += delta
+		if next_checkpoint < checkpoints.size():
+			var target: Vector3 = checkpoints[next_checkpoint]
+			if Vector2(car.global_position.x, car.global_position.z).distance_to(Vector2(target.x, target.z)) < 14.0:
+				next_checkpoint += 1
+			if challenge_label:
+				challenge_label.text = "Checkpoint %d/%d  %.1fs" % [next_checkpoint, checkpoints.size(), challenge_time]
+		elif challenge_label:
+			var medal := "GOLD" if challenge_time <= 54.0 else ("SILVER" if challenge_time <= 68.0 else ("BRONZE" if challenge_time <= 85.0 else "FINISH"))
+			challenge_label.text = "%s  %.1fs  +1200 credits" % [medal, challenge_time]
+			challenge_time = -2.0
 	if Input.is_key_pressed(KEY_R):
 		car.global_position = Vector3(40, 1.2, 205)
 		car.linear_velocity = Vector3.ZERO
@@ -344,9 +360,19 @@ func _process(_delta: float) -> void:
 	camera.look_at(car.global_position + car.global_transform.basis.z * 6.5 + Vector3.UP * 1.35)
 	if speed_label:
 		speed_label.text = "%d km/h" % int(car.linear_velocity.length() * 3.6)
+	var minimap := get_node_or_null("CanvasLayer/Minimap")
+	if minimap:
+		minimap.car_pos = car.global_position
+		minimap.car_heading = car.rotation.y
+		minimap.markers = checkpoints
+		minimap.queue_redraw()
 
 
 var speed_label: Label
+var challenge_label: Label
+var challenge_time := -1.0
+var checkpoints: Array = []
+var next_checkpoint := 0
 
 func _build_props() -> void:
 	var fence := _mat(Color(0.32, 0.23, 0.15), 0.95)
@@ -469,21 +495,34 @@ func _build_hud() -> void:
 	speed_label.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	speed_label.position = Vector2(-190, -90)
 	layer.add_child(speed_label)
-	var map_bg := ColorRect.new()
-	map_bg.color = Color(0.08, 0.10, 0.12, 0.72)
-	map_bg.position = Vector2(18, 52)
-	map_bg.size = Vector2(150, 150)
-	layer.add_child(map_bg)
-	var map_label := Label.new()
-	map_label.name = "MapLabel"
-	map_label.text = "MAP"
-	map_label.add_theme_font_size_override("font_size", 14)
-	map_label.add_theme_color_override("font_color", Color(0.85, 0.72, 0.42))
-	map_label.position = Vector2(26, 56)
-	layer.add_child(map_label)
+	var minimap := Control.new()
+	minimap.set_script(load("res://scripts/minimap.gd"))
+	minimap.position = Vector2(18, 52)
+	minimap.size = Vector2(170, 170)
+	minimap.name = "Minimap"
+	layer.add_child(minimap)
+	challenge_label = Label.new()
+	challenge_label.text = "Drive to gold flag, press E: Village Checkpoint Rush"
+	challenge_label.add_theme_font_size_override("font_size", 20)
+	challenge_label.add_theme_color_override("font_color", Color(0.96, 0.94, 0.89))
+	challenge_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	challenge_label.position = Vector2(-260, 22)
+	layer.add_child(challenge_label)
 	var title := Label.new()
 	title.text = "SNOW RALLY"
 	title.add_theme_font_size_override("font_size", 22)
 	title.add_theme_color_override("font_color", Color(0.96, 0.94, 0.89))
 	title.position = Vector2(24, 18)
 	layer.add_child(title)
+
+
+func _build_challenges() -> void:
+	var gold := _mat(Color(0.85, 0.68, 0.28), 0.45, 0.35)
+	gold.emission_enabled = true
+	gold.emission = Color(0.85, 0.62, 0.20)
+	gold.emission_energy_multiplier = 0.9
+	var starts := [Vector3(40, 0, 120), Vector3(390, 0, 60), Vector3(-210, 0, 60), Vector3(-370, 0, 60), Vector3(-390, 0, -250), Vector3(0, 0, -330)]
+	for pos in starts:
+		_box(self, Vector3(0.22, 7.0, 0.22), pos + Vector3(0, 3.5, 0), gold)
+		_box(self, Vector3(2.6, 1.1, 0.08), pos + Vector3(1.3, 6.3, 0), gold)
+	checkpoints = [Vector3(40, 0, 40), Vector3(40, 0, -60), Vector3(-60, 0, -60), Vector3(-60, 0, 60), Vector3(40, 0, 120)]
