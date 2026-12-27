@@ -82,6 +82,12 @@ func _build_terrain() -> void:
 	col.shape = am.create_trimesh_shape()
 	body.add_child(col)
 	add_child(body)
+	# Safety ground plane so the car can never fall through terrain.
+	var ground := StaticBody3D.new()
+	var gcol := CollisionShape3D.new()
+	gcol.shape = WorldBoundaryShape3D.new()
+	ground.add_child(gcol)
+	add_child(ground)
 
 func _box(parent: Node, size: Vector3, pos: Vector3, mat: Material, rot_y := 0.0) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
@@ -161,7 +167,7 @@ func _build_forest() -> void:
 
 func _build_car() -> VehicleBody3D:
 	var body := VehicleBody3D.new()
-	body.position = Vector3(40, 1.2, 205)
+	body.position = Vector3(40, 2.0, 205)
 	body.rotation.y = PI
 	body.mass = 1800.0
 	add_child(body)
