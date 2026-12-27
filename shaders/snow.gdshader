@@ -15,7 +15,7 @@ float noise(vec2 p) {
 void vertex() { world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 void fragment() {
 	float macro = noise(world_pos.xz * 0.018) * 0.55 + noise(world_pos.xz * 0.11) * 0.45;
-	vec3 snow = mix(vec3(0.76, 0.81, 0.87), vec3(0.90, 0.91, 0.90), macro);
+	vec3 snow = mix(vec3(0.62, 0.70, 0.80), vec3(0.80, 0.84, 0.86), macro);
 	ALBEDO = COLOR.rgb * snow / vec3(0.82, 0.86, 0.90);
 	ROUGHNESS = 0.88 - macro * 0.18;
 	SPECULAR = 0.32;

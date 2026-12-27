@@ -24,8 +24,8 @@ func _ready() -> void:
 	for hx in [-90.0, -35.0, 75.0, 120.0]:
 		make_particles(self, Vector3(hx, 9.6, hx * 0.45), 55, 4.2, Color(0.78, 0.80, 0.82, 0.26), 0.85, 1.35, 0.42)
 	car = _build_car()
-	make_particles(car, Vector3(-0.85, 0.25, -2.1), 220, 0.85, Color(0.94, 0.95, 0.96, 0.42), 0.16, 3.6, -4.5)
-	make_particles(car, Vector3(0.85, 0.25, -2.1), 220, 0.85, Color(0.94, 0.95, 0.96, 0.42), 0.16, 3.6, -4.5)
+	make_particles(car, Vector3(-0.85, 0.25, -2.1), 110, 0.65, Color(0.94, 0.95, 0.96, 0.20), 0.07, 2.6, -4.5)
+	make_particles(car, Vector3(0.85, 0.25, -2.1), 110, 0.65, Color(0.94, 0.95, 0.96, 0.20), 0.07, 2.6, -4.5)
 	make_particles(car, Vector3(-0.62, 0.32, -2.62), 90, 1.15, Color(0.88, 0.90, 0.92, 0.30), 0.20, 1.15, 0.55)
 	camera = Camera3D.new()
 	camera.fov = 62.0
@@ -63,7 +63,7 @@ func _build_environment() -> void:
 	e.background_mode = Environment.BG_SKY
 	var sky := Sky.new()
 	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.10, 0.30, 0.55)
+	sky_mat.sky_top_color = Color(0.05, 0.22, 0.52)
 	sky_mat.sky_energy_multiplier = 1.15
 	sky_mat.sun_angle_max = 18.0
 	sky_mat.sun_curve = 0.08
@@ -77,8 +77,8 @@ func _build_environment() -> void:
 	e.fog_enabled = true
 	e.fog_light_color = Color(0.84, 0.88, 0.89)
 	e.fog_density = 0.00012
-	e.tonemap_exposure = 0.72
-	e.ambient_light_energy = 0.55
+	e.tonemap_exposure = 0.64
+	e.ambient_light_energy = 0.38
 	e.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	e.adjustment_enabled = true
 	e.adjustment_brightness = 0.98
