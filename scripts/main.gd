@@ -338,8 +338,8 @@ func _physics_process(delta: float) -> void:
 	if challenge_time >= 0.0:
 		challenge_time += delta
 		if next_checkpoint < checkpoints.size():
-			var target: Vector3 = checkpoints[next_checkpoint]
-			if Vector2(car.global_position.x, car.global_position.z).distance_to(Vector2(target.x, target.z)) < 14.0:
+			var checkpoint_target: Vector3 = checkpoints[next_checkpoint]
+			if Vector2(car.global_position.x, car.global_position.z).distance_to(Vector2(checkpoint_target.x, checkpoint_target.z)) < 14.0:
 				next_checkpoint += 1
 			if challenge_label:
 				challenge_label.text = "Checkpoint %d/%d  %.1fs" % [next_checkpoint, checkpoints.size(), challenge_time]
