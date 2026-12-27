@@ -117,8 +117,8 @@ func _build_terrain() -> void:
 	var body := StaticBody3D.new()
 	var mi := MeshInstance3D.new()
 	mi.mesh = am
-	var terrain_mat := _mat(Color(1, 1, 1), 0.92)
-	terrain_mat.vertex_color_use_as_albedo = true
+	var terrain_mat := ShaderMaterial.new()
+	terrain_mat.shader = load("res://shaders/snow.gdshader")
 	mi.material_override = terrain_mat
 	body.add_child(mi)
 	var col := CollisionShape3D.new()
