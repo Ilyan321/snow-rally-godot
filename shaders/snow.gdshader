@@ -33,4 +33,11 @@ void fragment() {
 	vec3 perturb = (TANGENT * (ridge - 0.5) * 0.55 + BINORMAL * (macro - 0.5) * 0.35) * fade;
 	NORMAL = normalize(NORMAL + perturb);
 	ROUGHNESS = clamp(ROUGHNESS - (ridge - 0.5) * 0.22 * fade, 0.45, 0.95);
+	// 9.8 Subsurface scattering: cyan fresnel translucency on drift crests.
+	float fresnel = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.6);
+	vec3 sun_dir = normalize(vec3(-0.45, 0.62, -0.64));
+	float backlit = clamp(dot(-VIEW, sun_dir), 0.0, 1.0);
+	backlit = pow(backlit, 3.0);
+	float crest = smoothstep(0.55, 0.9, ridge) * fade;
+	EMISSION += vec3(0.45, 0.72, 0.82) * (fresnel * 0.10 + backlit * crest * 0.16);
 }
