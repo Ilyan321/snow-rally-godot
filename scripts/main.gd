@@ -34,6 +34,9 @@ func _build_environment() -> void:
 	sun.light_energy = 1.35
 	sun.light_color = Color(1, 0.9, 0.75)
 	sun.shadow_enabled = true
+	sun.shadow_blur = 1.6
+	sun.directional_shadow_max_distance = 240.0
+	sun.shadow_opacity = 0.72
 	add_child(sun)
 	var env := WorldEnvironment.new()
 	var e := Environment.new()
@@ -54,6 +57,12 @@ func _build_environment() -> void:
 	e.adjustment_saturation = 1.18
 	e.tonemap_mode = Environment.TONE_MAPPER_ACES
 	e.glow_enabled = true
+	e.ssao_enabled = true
+	e.ssao_radius = 1.4
+	e.ssao_intensity = 1.6
+	e.volumetric_fog_enabled = true
+	e.volumetric_fog_density = 0.004
+	e.volumetric_fog_albedo = Color(0.82, 0.87, 0.90)
 	env.environment = e
 	add_child(env)
 
