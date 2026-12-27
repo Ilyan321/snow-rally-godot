@@ -81,8 +81,15 @@ func _build_environment() -> void:
 	e.ambient_light_energy = 0.55
 	e.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	e.adjustment_enabled = true
-	e.adjustment_contrast = 1.12
-	e.adjustment_saturation = 1.18
+	e.adjustment_brightness = 0.98
+	e.adjustment_contrast = 1.16
+	e.adjustment_saturation = 1.22
+	e.glow_intensity = 0.55
+	e.glow_strength = 0.85
+	e.glow_bloom = 0.08
+	e.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
+	e.glow_hdr_threshold = 1.05
+	e.glow_hdr_scale = 1.6
 	e.tonemap_mode = Environment.TONE_MAPPER_ACES
 	e.glow_enabled = true
 	e.ssao_enabled = true
