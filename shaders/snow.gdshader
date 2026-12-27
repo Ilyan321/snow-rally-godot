@@ -23,4 +23,14 @@ void fragment() {
 	vec2 cell = floor(world_pos.xz * 14.0);
 	float glint = step(0.985, hash12(cell)) * smoothstep(65.0, 18.0, dist);
 	EMISSION = vec3(1.0, 0.98, 0.94) * glint * 0.45;
+	// 9.2 Normal maps: anisotropic sastrugi wind ridges, two scales.
+	vec2 wind = vec2(0.83, 0.55);
+	vec2 across = vec2(-wind.y, wind.x);
+	float ridge1 = noise(vec2(dot(world_pos.xz, wind) * 0.35, dot(world_pos.xz, across) * 2.6));
+	float ridge2 = noise(vec2(dot(world_pos.xz, wind) * 1.4, dot(world_pos.xz, across) * 7.0));
+	float ridge = ridge1 * 0.65 + ridge2 * 0.35;
+	float fade = smoothstep(180.0, 35.0, dist);
+	vec3 perturb = (TANGENT * (ridge - 0.5) * 0.55 + BINORMAL * (macro - 0.5) * 0.35) * fade;
+	NORMAL = normalize(NORMAL + perturb);
+	ROUGHNESS = clamp(ROUGHNESS - (ridge - 0.5) * 0.22 * fade, 0.45, 0.95);
 }
