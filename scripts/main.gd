@@ -425,8 +425,11 @@ func _physics_process(delta: float) -> void:
 func _process(_delta: float) -> void:
 	if not car or not camera:
 		return
-	var desired := car.global_position - car.global_transform.basis.z * 9.2 + Vector3.UP * 3.1
+	var speed_ms := car.linear_velocity.length()
+	var desired := car.global_position - car.global_transform.basis.z * (9.2 + clampf(speed_ms * 0.045, 0.0, 2.2)) + Vector3.UP * 3.1
 	camera.global_position = camera.global_position.lerp(desired, 0.08)
+	camera.fov = lerpf(camera.fov, 62.0 + clampf((speed_ms - 14.0) * 0.32, 0.0, 9.0), 0.045)
+	camera.h_offset = sin(Time.get_ticks_msec() * 0.018) * clampf(speed_ms * 0.00045, 0.0, 0.018)
 	camera.look_at(car.global_position + car.global_transform.basis.z * 6.5 + Vector3.UP * 1.35)
 	if speed_label:
 		speed_label.text = "%d km/h" % int(car.linear_velocity.length() * 3.6)
