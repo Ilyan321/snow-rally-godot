@@ -56,6 +56,7 @@ func _build_environment() -> void:
 	sun.shadow_bias = 0.04
 	sun.shadow_normal_bias = 0.9
 	sun.light_angular_distance = 0.7
+	sun.light_volumetric_fog_energy = 1.25
 	add_child(sun)
 	var env := WorldEnvironment.new()
 	var e := Environment.new()
@@ -97,6 +98,13 @@ func _build_environment() -> void:
 	e.volumetric_fog_enabled = true
 	e.volumetric_fog_density = 0.0016
 	e.volumetric_fog_albedo = Color(0.82, 0.87, 0.90)
+	e.volumetric_fog_emission = Color(0.10, 0.13, 0.16)
+	e.volumetric_fog_anisotropy = 0.72
+	e.volumetric_fog_length = 180.0
+	e.volumetric_fog_detail_spread = 2.0
+	e.fog_sun_scatter = 0.28
+	e.fog_height = 26.0
+	e.fog_height_density = 0.012
 	env.environment = e
 	add_child(env)
 
@@ -317,6 +325,7 @@ func _build_car() -> VehicleBody3D:
 		spot.light_energy = 1.2
 		spot.spot_range = 42.0
 		spot.spot_angle = 24.0
+		spot.light_volumetric_fog_energy = 1.6
 		body.add_child(spot)
 	for sx in [-1.0, 1.0]:
 		_box(body, Vector3(0.16, 0.34, 0.24), Vector3(sx * 1.18, 1.35, 0.82), paint)
@@ -553,6 +562,7 @@ func _build_lamps() -> void:
 			light.light_color = Color(1, 0.76, 0.45)
 			light.light_energy = 0.7
 			light.omni_range = 16.0
+			light.light_volumetric_fog_energy = 0.9
 			lamp.add_child(light)
 
 func _build_snow() -> void:
