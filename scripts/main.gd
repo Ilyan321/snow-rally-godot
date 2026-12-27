@@ -21,6 +21,11 @@ func _ready() -> void:
 	_load_save()
 	_build_home()
 	_build_reflection_probes()
+	make_particles(car, Vector3(-0.85, 0.25, -2.1), 220, 0.85, Color(0.94, 0.95, 0.96, 0.42), 0.16, 3.6, -4.5)
+	make_particles(car, Vector3(0.85, 0.25, -2.1), 220, 0.85, Color(0.94, 0.95, 0.96, 0.42), 0.16, 3.6, -4.5)
+	make_particles(car, Vector3(-0.62, 0.32, -2.62), 90, 1.15, Color(0.88, 0.90, 0.92, 0.30), 0.20, 1.15, 0.55)
+	for hx in [-90.0, -35.0, 75.0, 120.0]:
+		make_particles(self, Vector3(hx, 9.6, hx * 0.45), 55, 4.2, Color(0.78, 0.80, 0.82, 0.26), 0.85, 1.35, 0.42)
 	car = _build_car()
 	camera = Camera3D.new()
 	camera.fov = 62.0
@@ -686,3 +691,31 @@ func _build_reflection_probes() -> void:
 		probe.intensity = 0.85
 		probe.max_distance = 420.0
 		add_child(probe)
+
+
+func make_particles(parent: Node3D, pos: Vector3, amount: int, lifetime: float, color: Color, size: float, velocity: float, gravity_y: float) -> GPUParticles3D:
+	var particles := GPUParticles3D.new()
+	particles.amount = amount
+	particles.lifetime = lifetime
+	particles.position = pos
+	particles.visibility_aabb = AABB(Vector3(-30, -10, -30), Vector3(60, 40, 60))
+	var pm := ParticleProcessMaterial.new()
+	pm.direction = Vector3(0, 1, 0)
+	pm.spread = 32.0
+	pm.initial_velocity_min = velocity * 0.55
+	pm.initial_velocity_max = velocity
+	pm.gravity = Vector3(0.35, gravity_y, 0.12)
+	pm.scale_min = 0.7
+	pm.scale_max = 1.5
+	particles.process_material = pm
+	var quad := QuadMesh.new()
+	quad.size = Vector2(size, size)
+	var qm := StandardMaterial3D.new()
+	qm.albedo_color = color
+	qm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	qm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	qm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	quad.material = qm
+	particles.draw_pass_1 = quad
+	parent.add_child(particles)
+	return particles
