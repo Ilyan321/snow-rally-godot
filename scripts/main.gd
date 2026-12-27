@@ -90,7 +90,7 @@ func _build_environment() -> void:
 	e.ssil_radius = 5.0
 	e.ssil_intensity = 0.85
 	e.volumetric_fog_enabled = true
-	e.volumetric_fog_density = 0.004
+	e.volumetric_fog_density = 0.0016
 	e.volumetric_fog_albedo = Color(0.82, 0.87, 0.90)
 	env.environment = e
 	add_child(env)
@@ -510,6 +510,14 @@ func _build_roads() -> void:
 	ice_mat.metallic_specular = 1.0
 	ice.material_override = ice_mat
 	add_child(ice)
+	var crack_mat := _mat(Color(0.30, 0.44, 0.54), 0.35)
+	var crack_rng := RandomNumberGenerator.new()
+	crack_rng.seed = 7
+	for i in 42:
+		var cx := -370.0 + crack_rng.randf_range(-165.0, 165.0)
+		var cz := 60.0 + crack_rng.randf_range(-205.0, 205.0)
+		var crack := _box(self, Vector3(crack_rng.randf_range(9.0, 34.0), 0.06, 0.32), Vector3(cx, -3.36, cz), crack_mat)
+		crack.rotation.y = crack_rng.randf() * TAU
 	var pole_mat := _mat(Color(0.85, 0.35, 0.12), 0.7)
 	for i in range(-200, 221, 40):
 		_box(self, Vector3(0.18, 1.6, 0.18), Vector3(45.5, 0.8, i), pole_mat)
@@ -557,13 +565,14 @@ func _build_snow() -> void:
 	pm.emission_box_extents = Vector3(70, 25, 70)
 	particles.process_material = pm
 	var quad := QuadMesh.new()
-	quad.size = Vector2(0.09, 0.09)
-	var qm := _mat(Color(1, 1, 1), 1.0)
+	quad.size = Vector2(0.055, 0.055)
+	var qm := _mat(Color(1, 1, 1, 0.55), 1.0)
+	qm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	qm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	qm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 	quad.material = qm
 	particles.draw_pass_1 = quad
-	particles.position = Vector3(40, 28, 205)
+	particles.position = Vector3(40, 34, 205)
 	add_child(particles)
 
 func _build_hud() -> void:
