@@ -40,9 +40,17 @@ func _build_environment() -> void:
 	sun.light_energy = 1.55
 	sun.light_color = Color(1, 0.9, 0.75)
 	sun.shadow_enabled = true
-	sun.shadow_blur = 1.6
-	sun.directional_shadow_max_distance = 240.0
-	sun.shadow_opacity = 0.72
+	sun.shadow_blur = 2.4
+	sun.directional_shadow_max_distance = 320.0
+	sun.shadow_opacity = 0.66
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	sun.directional_shadow_split_1 = 0.06
+	sun.directional_shadow_split_2 = 0.16
+	sun.directional_shadow_split_3 = 0.38
+	sun.directional_shadow_blend_splits = true
+	sun.shadow_bias = 0.04
+	sun.shadow_normal_bias = 0.9
+	sun.light_angular_distance = 0.7
 	add_child(sun)
 	var env := WorldEnvironment.new()
 	var e := Environment.new()
