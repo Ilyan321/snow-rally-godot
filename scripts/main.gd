@@ -334,21 +334,45 @@ func _physics_process(delta: float) -> void:
 	car.steering = steer * 0.55
 	car.engine_force = throttle * 3400.0
 	car.brake = 28.0 if Input.is_key_pressed(KEY_SPACE) else 0.0
-	if Input.is_key_pressed(KEY_E) and challenge_time < 0.0 and car.global_position.distance_to(Vector3(40, 0, 120)) < 26.0:
-		challenge_time = 0.0
-		next_checkpoint = 0
+	if Input.is_key_pressed(KEY_E) and challenge_time < 0.0:
+		for def in challenge_defs():
+			if car.global_position.distance_to(def["start"]) < 30.0:
+				active_challenge = def
+				checkpoints = def["points"]
+				challenge_time = 0.0
+				next_checkpoint = 0
+				drift_score = 0.0
+				best_speed = 0.0
+				break
 	if challenge_time >= 0.0:
 		challenge_time += delta
+		best_speed = maxf(best_speed, car.linear_velocity.length() * 3.6)
+		var lateral := absf(car.global_transform.basis.x.dot(car.linear_velocity))
+		if lateral > 3.0 and car.linear_velocity.length() > 8.0:
+			drift_score += lateral * car.linear_velocity.length() * delta * 6.0
+		if active_challenge.get("type", "") == "drift" and challenge_time >= 60.0:
+			next_checkpoint = checkpoints.size()
 		if next_checkpoint < checkpoints.size():
 			var checkpoint_target: Vector3 = checkpoints[next_checkpoint]
 			if Vector2(car.global_position.x, car.global_position.z).distance_to(Vector2(checkpoint_target.x, checkpoint_target.z)) < 14.0:
 				next_checkpoint += 1
 			if challenge_label:
-				challenge_label.text = "Checkpoint %d/%d  %.1fs" % [next_checkpoint, checkpoints.size(), challenge_time]
+				challenge_label.text = "%s  Checkpoint %d/%d  %.1fs  Drift %d  Best %d km/h" % [active_challenge.get("name", ""), next_checkpoint, checkpoints.size(), challenge_time, int(drift_score), int(best_speed)]
 		elif challenge_label:
-			var medal := "GOLD" if challenge_time <= 54.0 else ("SILVER" if challenge_time <= 68.0 else ("BRONZE" if challenge_time <= 85.0 else "FINISH"))
-			challenge_label.text = "%s  %.1fs  +1200 credits" % [medal, challenge_time]
-			save_data["credits"] = int(save_data.get("credits", 2500)) + 1200
+			var score := challenge_time
+			if active_challenge.get("type", "") == "drift":
+				score = drift_score
+			elif active_challenge.get("type", "") == "speed":
+				score = best_speed
+			var higher_better: bool = active_challenge.get("type", "") != "checkpoint"
+			var medal := "FINISH"
+			if higher_better:
+				medal = "GOLD" if score >= float(active_challenge.get("gold", 0)) else ("SILVER" if score >= float(active_challenge.get("silver", 0)) else ("BRONZE" if score >= float(active_challenge.get("bronze", 0)) else "FINISH"))
+			else:
+				medal = "GOLD" if score <= float(active_challenge.get("gold", 9999)) else ("SILVER" if score <= float(active_challenge.get("silver", 9999)) else ("BRONZE" if score <= float(active_challenge.get("bronze", 9999)) else "FINISH"))
+			var reward := int(active_challenge.get("reward", 1000)) if medal != "FINISH" else 250
+			challenge_label.text = "%s %s  Score %.1f  +%d credits" % [active_challenge.get("name", ""), medal, score, reward]
+			save_data["credits"] = int(save_data.get("credits", 2500)) + reward
 			save_data["xp"] = int(save_data.get("xp", 0)) + 180
 			_persist()
 			challenge_time = -2.0
@@ -381,6 +405,9 @@ var garage_label: Label
 var challenge_label: Label
 var challenge_time := -1.0
 var checkpoints: Array = []
+var active_challenge := {}
+var drift_score := 0.0
+var best_speed := 0.0
 var next_checkpoint := 0
 
 func _build_props() -> void:
@@ -536,7 +563,7 @@ func _build_challenges() -> void:
 	gold.emission_enabled = true
 	gold.emission = Color(0.85, 0.62, 0.20)
 	gold.emission_energy_multiplier = 0.9
-	var starts := [Vector3(40, 0, 120), Vector3(390, 0, 60), Vector3(-210, 0, 60), Vector3(-370, 0, 60), Vector3(-390, 0, -250), Vector3(0, 0, -330)]
+	var starts := [Vector3(40, 0, 120), Vector3(390, 0, 60), Vector3(-210, 0, 60), Vector3(-370, 0, 60), Vector3(430, 0, 220), Vector3(-330, 0, -250), Vector3(0, 0, -330), Vector3(120, 0, -430), Vector3(-390, 0, -360), Vector3(40, 0, 430)]
 	for pos in starts:
 		_box(self, Vector3(0.22, 7.0, 0.22), pos + Vector3(0, 3.5, 0), gold)
 		_box(self, Vector3(2.6, 1.1, 0.08), pos + Vector3(1.3, 6.3, 0), gold)
@@ -579,3 +606,18 @@ func _build_home() -> void:
 	sign.position = Vector3(0, 4.6, -5.2)
 	sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	home.add_child(sign)
+
+
+func challenge_defs() -> Array:
+	return [
+		{"name": "Village Checkpoint Rush", "start": Vector3(40, 0, 120), "type": "checkpoint", "points": [Vector3(40,0,40), Vector3(40,0,-60), Vector3(-60,0,-60), Vector3(-60,0,60), Vector3(40,0,120)], "gold": 54.0, "silver": 68.0, "bronze": 85.0, "reward": 1200},
+		{"name": "Forest Sprint", "start": Vector3(390, 0, 60), "type": "checkpoint", "points": [Vector3(430,0,140), Vector3(390,0,240), Vector3(320,0,300), Vector3(390,0,60)], "gold": 95.0, "silver": 110.0, "bronze": 130.0, "reward": 1800},
+		{"name": "Lake Speed Trap", "start": Vector3(-210, 0, 60), "type": "speed", "points": [Vector3(-370,0,60)], "gold": 185.0, "silver": 160.0, "bronze": 135.0, "reward": 1400},
+		{"name": "Ice Drift", "start": Vector3(-370, 0, 60), "type": "drift", "points": [], "gold": 17000.0, "silver": 11000.0, "bronze": 6000.0, "reward": 1600},
+		{"name": "Forest Drift Zone", "start": Vector3(430, 0, 220), "type": "drift", "points": [], "gold": 18000.0, "silver": 12000.0, "bronze": 7000.0, "reward": 1800},
+		{"name": "Quarry Climb", "start": Vector3(-330, 0, -250), "type": "checkpoint", "points": [Vector3(-390,0,-320), Vector3(-430,0,-390), Vector3(-330,0,-250)], "gold": 62.0, "silver": 80.0, "bronze": 100.0, "reward": 2000},
+		{"name": "Hill Climb", "start": Vector3(0, 0, -330), "type": "checkpoint", "points": [Vector3(80,0,-410), Vector3(-40,0,-470), Vector3(60,0,-520)], "gold": 115.0, "silver": 135.0, "bronze": 160.0, "reward": 2600},
+		{"name": "Mountain Pass Descent", "start": Vector3(120, 0, -430), "type": "checkpoint", "points": [Vector3(0,0,-330), Vector3(40,0,-160), Vector3(40,0,0)], "gold": 108.0, "silver": 125.0, "bronze": 150.0, "reward": 2800},
+		{"name": "Quarry Air", "start": Vector3(-390, 0, -360), "type": "speed", "points": [Vector3(-330,0,-250)], "gold": 120.0, "silver": 95.0, "bronze": 75.0, "reward": 2200},
+		{"name": "Valley Tour", "start": Vector3(40, 0, 430), "type": "checkpoint", "points": [Vector3(390,0,300), Vector3(390,0,60), Vector3(0,0,-330), Vector3(-370,0,60), Vector3(40,0,430)], "gold": 245.0, "silver": 285.0, "bronze": 330.0, "reward": 5000},
+	]
