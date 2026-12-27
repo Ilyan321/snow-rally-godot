@@ -230,8 +230,13 @@ func _build_car() -> VehicleBody3D:
 	body.angular_damp = 2.4
 	body.linear_damp = 0.12
 	add_child(body)
-	var paint := _mat(Color(0.95, 0.94, 0.91), 0.32, 0.12)
-	var glass := _mat(Color(0.04, 0.07, 0.09), 0.08, 0.4)
+	var paint := _mat(Color(0.92, 0.91, 0.88), 0.16, 0.18)
+	paint.metallic_specular = 0.85
+	paint.clearcoat_enabled = true
+	paint.clearcoat = 1.0
+	paint.clearcoat_roughness = 0.08
+	var glass := _mat(Color(0.03, 0.06, 0.08), 0.05, 0.85)
+	glass.metallic_specular = 1.0
 	_box(body, Vector3(2.02, 1.15, 4.72), Vector3(0, 0.55, 0), paint)
 	_box(body, Vector3(1.9, 0.95, 3.05), Vector3(0, 1.45, -0.62), glass)
 	_box(body, Vector3(1.94, 0.13, 3.14), Vector3(0, 1.98, -0.62), paint)
@@ -439,13 +444,15 @@ func _build_props() -> void:
 		add_child(r)
 
 func _build_roads() -> void:
-	var road_mat := _mat(Color(0.70, 0.74, 0.78), 0.5)
+	var road_mat := _mat(Color(0.68, 0.72, 0.76), 0.42, 0.08)
+	road_mat.metallic_specular = 0.65
 	# Village main street + ring segments as flat ribbons slightly above snow.
 	_box(self, Vector3(9, 0.08, 420), Vector3(40, 0.06, 0), road_mat)
 	_box(self, Vector3(420, 0.08, 9), Vector3(0, 0.06, 0), road_mat)
 	_box(self, Vector3(9, 0.08, 520), Vector3(-210, 0.06, 60), road_mat)
 	_box(self, Vector3(520, 0.08, 9), Vector3(0, 0.06, 430), road_mat)
-	var line_mat := _mat(Color(0.52, 0.57, 0.63), 0.35)
+	var line_mat := _mat(Color(0.48, 0.54, 0.60), 0.22, 0.15)
+	line_mat.metallic_specular = 0.9
 	_box(self, Vector3(1.1, 0.09, 420), Vector3(38.2, 0.07, 0), line_mat)
 	_box(self, Vector3(1.1, 0.09, 420), Vector3(41.8, 0.07, 0), line_mat)
 	var bank_mat := _mat(Color(0.88, 0.90, 0.92), 0.95)
@@ -462,7 +469,8 @@ func _build_roads() -> void:
 	ice.mesh = ice_mesh
 	ice.position = Vector3(-370, -3.55, 60)
 	ice.scale = Vector3(1.0, 1.0, 1.22)
-	var ice_mat := _mat(Color(0.62, 0.76, 0.84), 0.16, 0.25)
+	var ice_mat := _mat(Color(0.58, 0.73, 0.82), 0.10, 0.35)
+	ice_mat.metallic_specular = 1.0
 	ice.material_override = ice_mat
 	add_child(ice)
 	var pole_mat := _mat(Color(0.85, 0.35, 0.12), 0.7)
