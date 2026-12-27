@@ -13,6 +13,7 @@ func _ready() -> void:
 	_build_forest()
 	_build_roads()
 	_build_props()
+	_contact_ao(self, Vector3(58, 0.05, 224), 9.0, 0.28)
 	_build_lamps()
 	_build_snow()
 	_build_hud()
@@ -67,8 +68,15 @@ func _build_environment() -> void:
 	e.tonemap_mode = Environment.TONE_MAPPER_ACES
 	e.glow_enabled = true
 	e.ssao_enabled = true
-	e.ssao_radius = 1.4
-	e.ssao_intensity = 1.6
+	e.ssao_radius = 2.2
+	e.ssao_intensity = 2.4
+	e.ssao_power = 1.35
+	e.ssao_detail = 0.6
+	e.ssao_horizon = 0.06
+	e.ssao_sharpness = 0.98
+	e.ssil_enabled = true
+	e.ssil_radius = 5.0
+	e.ssil_intensity = 0.85
 	e.volumetric_fog_enabled = true
 	e.volumetric_fog_density = 0.004
 	e.volumetric_fog_albedo = Color(0.82, 0.87, 0.90)
@@ -442,6 +450,23 @@ func _build_props() -> void:
 		r.rotation = Vector3(rng.randf(), rng.randf() * TAU, rng.randf())
 		r.material_override = rock
 		add_child(r)
+
+func _contact_ao(parent: Node3D, pos: Vector3, radius: float, opacity: float = 0.34) -> void:
+	var disc := MeshInstance3D.new()
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = radius
+	mesh.bottom_radius = radius
+	mesh.height = 0.03
+	mesh.radial_segments = 24
+	disc.mesh = mesh
+	disc.position = pos
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.10, 0.14, 0.20, opacity)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	disc.material_override = m
+	disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(disc)
 
 func _build_roads() -> void:
 	var road_mat := _mat(Color(0.68, 0.72, 0.76), 0.42, 0.08)
