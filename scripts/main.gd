@@ -43,7 +43,10 @@ func _build_environment() -> void:
 	e.background_mode = Environment.BG_SKY
 	var sky := Sky.new()
 	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.16, 0.36, 0.58)
+	sky_mat.sky_top_color = Color(0.10, 0.30, 0.55)
+	sky_mat.sky_energy_multiplier = 0.85
+	sky_mat.ground_bottom_color = Color(0.55, 0.60, 0.66)
+	sky_mat.ground_horizon_color = Color(0.88, 0.87, 0.82)
 	sky_mat.sky_horizon_color = Color(0.95, 0.91, 0.84)
 	sky.sky_material = sky_mat
 	e.sky = sky
@@ -85,15 +88,32 @@ func _build_terrain() -> void:
 	mesh.subdivide_depth = 160
 	var arrays := mesh.get_mesh_arrays()
 	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var colors := PackedColorArray()
+	colors.resize(verts.size())
 	for i in verts.size():
-		verts[i].y = _height(verts[i].x, verts[i].z)
+		var x := verts[i].x
+		var z := verts[i].z
+		var h := _height(x, z)
+		verts[i].y = h
+		var slope := absf(_height(x + 6.0, z) - h) + absf(_height(x, z + 6.0) - h)
+		var c := Color(0.82, 0.86, 0.90)
+		if Vector2(x, z).distance_to(Vector2(390, 170)) < 235.0:
+			c = c.lerp(Color(0.72, 0.78, 0.74), 0.45)
+		if Vector2(x, z).distance_to(Vector2(-390, -360)) < 150.0:
+			c = c.lerp(Color(0.55, 0.50, 0.44), 0.65)
+		c = c.lerp(Color(0.36, 0.40, 0.46), clampf((slope - 2.2) / 7.0, 0.0, 0.85))
+		c = c.lerp(Color(0.62, 0.68, 0.76), clampf((h - 55.0) / 90.0, 0.0, 0.55))
+		colors[i] = c
 	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_COLOR] = colors
 	var am := ArrayMesh.new()
 	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	var body := StaticBody3D.new()
 	var mi := MeshInstance3D.new()
 	mi.mesh = am
-	mi.material_override = _mat(Color(0.78, 0.82, 0.86), 0.92)
+	var terrain_mat := _mat(Color(1, 1, 1), 0.92)
+	terrain_mat.vertex_color_use_as_albedo = true
+	mi.material_override = terrain_mat
 	body.add_child(mi)
 	var col := CollisionShape3D.new()
 	col.shape = am.create_trimesh_shape()
@@ -295,12 +315,32 @@ func _process(_delta: float) -> void:
 var speed_label: Label
 
 func _build_roads() -> void:
-	var road_mat := _mat(Color(0.62, 0.66, 0.70), 0.55)
+	var road_mat := _mat(Color(0.70, 0.74, 0.78), 0.5)
 	# Village main street + ring segments as flat ribbons slightly above snow.
 	_box(self, Vector3(9, 0.08, 420), Vector3(40, 0.06, 0), road_mat)
 	_box(self, Vector3(420, 0.08, 9), Vector3(0, 0.06, 0), road_mat)
 	_box(self, Vector3(9, 0.08, 520), Vector3(-210, 0.06, 60), road_mat)
 	_box(self, Vector3(520, 0.08, 9), Vector3(0, 0.06, 430), road_mat)
+	var line_mat := _mat(Color(0.52, 0.57, 0.63), 0.35)
+	_box(self, Vector3(1.1, 0.09, 420), Vector3(38.2, 0.07, 0), line_mat)
+	_box(self, Vector3(1.1, 0.09, 420), Vector3(41.8, 0.07, 0), line_mat)
+	var bank_mat := _mat(Color(0.88, 0.90, 0.92), 0.95)
+	for i in range(-200, 221, 18):
+		_box(self, Vector3(1.6, 0.75, 15), Vector3(33.6, 0.32, i), bank_mat)
+		_box(self, Vector3(1.6, 0.75, 15), Vector3(46.4, 0.32, i), bank_mat)
+	# Frozen lake ice disc.
+	var ice := MeshInstance3D.new()
+	var ice_mesh := CylinderMesh.new()
+	ice_mesh.top_radius = 205.0
+	ice_mesh.bottom_radius = 205.0
+	ice_mesh.height = 0.25
+	ice_mesh.radial_segments = 48
+	ice.mesh = ice_mesh
+	ice.position = Vector3(-370, -3.55, 60)
+	ice.scale = Vector3(1.0, 1.0, 1.22)
+	var ice_mat := _mat(Color(0.62, 0.76, 0.84), 0.16, 0.25)
+	ice.material_override = ice_mat
+	add_child(ice)
 	var pole_mat := _mat(Color(0.85, 0.35, 0.12), 0.7)
 	for i in range(-200, 221, 40):
 		_box(self, Vector3(0.18, 1.6, 0.18), Vector3(45.5, 0.8, i), pole_mat)
