@@ -20,6 +20,7 @@ func _ready() -> void:
 	_build_challenges()
 	_load_save()
 	_build_home()
+	_build_reflection_probes()
 	car = _build_car()
 	camera = Camera3D.new()
 	camera.fov = 62.0
@@ -49,7 +50,10 @@ func _build_environment() -> void:
 	var sky := Sky.new()
 	var sky_mat := ProceduralSkyMaterial.new()
 	sky_mat.sky_top_color = Color(0.10, 0.30, 0.55)
-	sky_mat.sky_energy_multiplier = 0.85
+	sky_mat.sky_energy_multiplier = 1.15
+	sky_mat.sun_angle_max = 18.0
+	sky_mat.sun_curve = 0.08
+	sky_mat.energy_multiplier = 1.1
 	sky_mat.ground_bottom_color = Color(0.55, 0.60, 0.66)
 	sky_mat.ground_horizon_color = Color(0.88, 0.87, 0.82)
 	sky_mat.sky_horizon_color = Color(0.95, 0.91, 0.84)
@@ -654,3 +658,14 @@ func challenge_defs() -> Array:
 		{"name": "Quarry Air", "start": Vector3(-390, 0, -360), "type": "speed", "points": [Vector3(-330,0,-250)], "gold": 120.0, "silver": 95.0, "bronze": 75.0, "reward": 2200},
 		{"name": "Valley Tour", "start": Vector3(40, 0, 430), "type": "checkpoint", "points": [Vector3(390,0,300), Vector3(390,0,60), Vector3(0,0,-330), Vector3(-370,0,60), Vector3(40,0,430)], "gold": 245.0, "silver": 285.0, "bronze": 330.0, "reward": 5000},
 	]
+
+
+func _build_reflection_probes() -> void:
+	for data in [[Vector3(40, 6, 60), Vector3(260, 40, 340)], [Vector3(-370, 6, 60), Vector3(430, 40, 520)], [Vector3(390, 6, 170), Vector3(470, 40, 470)]]:
+		var probe := ReflectionProbe.new()
+		probe.position = data[0]
+		probe.size = data[1]
+		probe.update_mode = ReflectionProbe.UPDATE_ONCE
+		probe.intensity = 0.85
+		probe.max_distance = 420.0
+		add_child(probe)
