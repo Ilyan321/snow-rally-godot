@@ -21,12 +21,12 @@ func _ready() -> void:
 	_load_save()
 	_build_home()
 	_build_reflection_probes()
-	make_particles(car, Vector3(-0.85, 0.25, -2.1), 220, 0.85, Color(0.94, 0.95, 0.96, 0.42), 0.16, 3.6, -4.5)
-	make_particles(car, Vector3(0.85, 0.25, -2.1), 220, 0.85, Color(0.94, 0.95, 0.96, 0.42), 0.16, 3.6, -4.5)
-	make_particles(car, Vector3(-0.62, 0.32, -2.62), 90, 1.15, Color(0.88, 0.90, 0.92, 0.30), 0.20, 1.15, 0.55)
 	for hx in [-90.0, -35.0, 75.0, 120.0]:
 		make_particles(self, Vector3(hx, 9.6, hx * 0.45), 55, 4.2, Color(0.78, 0.80, 0.82, 0.26), 0.85, 1.35, 0.42)
 	car = _build_car()
+	make_particles(car, Vector3(-0.85, 0.25, -2.1), 220, 0.85, Color(0.94, 0.95, 0.96, 0.42), 0.16, 3.6, -4.5)
+	make_particles(car, Vector3(0.85, 0.25, -2.1), 220, 0.85, Color(0.94, 0.95, 0.96, 0.42), 0.16, 3.6, -4.5)
+	make_particles(car, Vector3(-0.62, 0.32, -2.62), 90, 1.15, Color(0.88, 0.90, 0.92, 0.30), 0.20, 1.15, 0.55)
 	camera = Camera3D.new()
 	camera.fov = 62.0
 	camera.far = 2500.0
