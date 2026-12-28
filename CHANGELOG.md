@@ -21,3 +21,9 @@
 8. Mountain backdrop ring with snow caps, 10 parked cars with snow roofs.
 Validated: Godot 4.3 headless parse check both scripts, --import exit 0,
 smoke run --quit-after exit 0 (dummy renderer warnings only, no script errors).
+
+## Smooth car + perf (2026-12-28 evening)
+- Lofted ArrayMesh SUV body/cabin/roof with smooth normals replaces main boxes.
+- Blender model script tools/blender_make_suv.py -> assets/models/alpen_g.glb.
+- Default quality Balanced (0.75 scale, SDFGI/SSIL/SSAO/volumetric off,
+  MSAA off, shadow 2048). Keys 1/2/3 toggle all effects. FPS counter HUD.

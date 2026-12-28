@@ -177,7 +177,50 @@ func _build_environment() -> void:
 	e.fog_height = 26.0
 	e.fog_height_density = 0.012
 	env.environment = e
+	env_ref = e
 	add_child(env)
+	_apply_quality(1)  # Balanced default: Intel UHD friendly
+
+func _apply_quality(level: int) -> void:
+	if level == quality_level and env_ref:
+		pass
+	quality_level = level
+	var vp := get_viewport()
+	if level == 1:  # Balanced
+		vp.scaling_3d_scale = 0.75
+		vp.msaa_3d = Viewport.MSAA_DISABLED
+		if env_ref:
+			env_ref.sdfgi_enabled = false
+			env_ref.ssil_enabled = false
+			env_ref.ssao_enabled = false
+			env_ref.volumetric_fog_enabled = false
+		RenderingServer.directional_shadow_atlas_set_size(2048, true)
+		if sun_ref:
+			sun_ref.directional_shadow_max_distance = 220.0
+	elif level == 2:  # High
+		vp.scaling_3d_scale = 0.9
+		vp.msaa_3d = Viewport.MSAA_2X
+		if env_ref:
+			env_ref.sdfgi_enabled = false
+			env_ref.ssil_enabled = false
+			env_ref.ssao_enabled = true
+			env_ref.volumetric_fog_enabled = true
+		RenderingServer.directional_shadow_atlas_set_size(4096, true)
+		if sun_ref:
+			sun_ref.directional_shadow_max_distance = 280.0
+	else:  # Ultra, visuals unchanged
+		vp.scaling_3d_scale = 1.0
+		vp.msaa_3d = Viewport.MSAA_2X
+		if env_ref:
+			env_ref.sdfgi_enabled = true
+			env_ref.ssil_enabled = true
+			env_ref.ssao_enabled = true
+			env_ref.volumetric_fog_enabled = true
+		RenderingServer.directional_shadow_atlas_set_size(4096, true)
+		if sun_ref:
+			sun_ref.directional_shadow_max_distance = 320.0
+	if garage_label:
+		garage_label.text = "Quality %s (1 Balanced 2 High 3 Ultra)" % ["", "Balanced", "High", "Ultra"][level]
 
 func _height(x: float, z: float) -> float:
 	var n := FastNoiseLite.new()
@@ -372,6 +415,74 @@ func _build_forest() -> void:
 		cap.material_override = pine_snow
 		tree.add_child(cap)
 
+# Smooth lofted body: superellipse cross-sections swept along Z, averaged
+# vertex normals so light flows (no flat box faces). Station = [z, half_w, y_bot, y_top]
+func _loft_mesh(stations: Array, radial: int = 28) -> ArrayMesh:
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	var idx := PackedInt32Array()
+	for si in stations.size():
+		var st: Array = stations[si]
+		var cy: float = (st[2] + st[3]) * 0.5
+		var hh: float = (st[3] - st[2]) * 0.5
+		for ri in radial:
+			var a := TAU * float(ri) / float(radial)
+			var c := cos(a)
+			var sn := sin(a)
+			# Superellipse exponent <1 in pow form = boxy with rounded corners.
+			var x: float = st[1] * signf(c) * pow(absf(c), 0.55)
+			var y: float = cy + hh * signf(sn) * pow(absf(sn), 0.55)
+			verts.append(Vector3(x, y, st[0]))
+			normals.append(Vector3.ZERO)
+			uvs.append(Vector2(float(ri) / radial * 4.0, float(si)))
+	for si in stations.size() - 1:
+		for ri in radial:
+			var r2 := (ri + 1) % radial
+			var a0 := si * radial + ri
+			var b0 := si * radial + r2
+			var c0 := (si + 1) * radial + ri
+			var d0 := (si + 1) * radial + r2
+			idx.append_array([a0, c0, b0, b0, c0, d0])
+	# End caps as fans to station centres.
+	for end_i in [0, stations.size() - 1]:
+		var st2: Array = stations[end_i]
+		var centre := verts.size()
+		verts.append(Vector3(0, (st2[2] + st2[3]) * 0.5, st2[0]))
+		normals.append(Vector3.ZERO)
+		uvs.append(Vector2(0.5, 0.5))
+		for ri in radial:
+			var r2 := (ri + 1) % radial
+			if end_i == 0:
+				idx.append_array([centre, end_i * radial + r2, end_i * radial + ri])
+			else:
+				idx.append_array([centre, end_i * radial + ri, end_i * radial + r2])
+	for t in range(0, idx.size(), 3):
+		var va := verts[idx[t]]
+		var vb := verts[idx[t + 1]]
+		var vc := verts[idx[t + 2]]
+		var n := (vb - va).cross(vc - va)
+		for k in 3:
+			normals[idx[t + k]] += n
+	for i in normals.size():
+		normals[i] = normals[i].normalized()
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_INDEX] = idx
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+func _loft_part(parent: Node3D, stations: Array, mat: Material) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = _loft_mesh(stations)
+	mi.material_override = mat
+	parent.add_child(mi)
+	return mi
+
 func _build_car() -> VehicleBody3D:
 	var body := VehicleBody3D.new()
 	body.position = Vector3(40, 2.0, 205)
@@ -394,9 +505,10 @@ func _build_car() -> VehicleBody3D:
 	glass.clearcoat_enabled = true
 	glass.clearcoat = 1.0
 	glass.clearcoat_roughness = 0.04
-	_box(body, Vector3(2.02, 1.15, 4.72), Vector3(0, 0.55, 0), paint)
-	_box(body, Vector3(1.9, 0.95, 3.05), Vector3(0, 1.45, -0.62), glass)
-	_box(body, Vector3(1.94, 0.13, 3.14), Vector3(0, 1.98, -0.62), paint)
+	# Smooth lofted body/cabin/roof (replaces boxes). Front is +Z local.
+	_loft_part(body, [[-2.38, 0.86, 0.24, 0.98], [-2.24, 0.99, 0.10, 1.10], [-1.55, 1.02, 0.06, 1.14], [0.0, 1.02, 0.06, 1.14], [1.55, 1.02, 0.06, 1.12], [2.12, 0.99, 0.12, 1.04], [2.36, 0.90, 0.26, 0.92], [2.44, 0.72, 0.40, 0.80]], paint)
+	_loft_part(body, [[-2.10, 0.78, 1.08, 1.72], [-1.92, 0.90, 1.02, 1.93], [-0.62, 0.93, 1.02, 1.97], [0.52, 0.92, 1.02, 1.95], [0.94, 0.85, 1.06, 1.70], [1.28, 0.70, 1.10, 1.28]], glass)
+	_loft_part(body, [[-1.98, 0.88, 1.88, 2.00], [-1.70, 0.95, 1.90, 2.05], [0.30, 0.95, 1.90, 2.05], [0.62, 0.88, 1.88, 1.99]], paint)
 	var black := _mat(Color(0.08, 0.09, 0.10), 0.8)
 	_box(body, Vector3(2.08, 0.44, 0.3), Vector3(0, 0.25, 2.42), black)
 	_box(body, Vector3(2.08, 0.44, 0.3), Vector3(0, 0.25, -2.42), black)
@@ -458,8 +570,6 @@ func _build_car() -> VehicleBody3D:
 		_box(body, Vector3(0.09, 0.09, 2.8), Vector3(sx * 0.78, 2.12, -0.62), black)
 		_box(body, Vector3(0.3, 0.09, 2.5), Vector3(sx * 1.08, 0.08, -0.1), black)
 	# Hood slope, door seams, handles, arches, interior.
-	var hood := _box(body, Vector3(1.96, 0.16, 1.35), Vector3(0, 1.08, 1.78), paint)
-	hood.rotation.x = -0.10
 	for sx in [-1.0, 1.0]:
 		for dz in [0.72, -0.42, -1.55]:
 			_box(body, Vector3(0.03, 1.02, 0.045), Vector3(sx * 1.02, 0.58, dz), black)
@@ -483,10 +593,6 @@ func _build_car() -> VehicleBody3D:
 		_box(body, Vector3(0.08, 0.08, 3.18), Vector3(sx * 0.99, 1.94, -0.62), black)
 	_box(body, Vector3(2.0, 0.10, 0.22), Vector3(0, 1.94, 0.70), paint)
 	# Sloped windshield + rounded roof edges for smooth silhouette.
-	var windshield := _box(body, Vector3(1.82, 0.08, 1.05), Vector3(0, 1.62, 0.72), glass)
-	windshield.rotation.x = 0.62
-	var rear_glass := _box(body, Vector3(1.82, 0.08, 0.85), Vector3(0, 1.66, -1.98), glass)
-	rear_glass.rotation.x = -0.48
 	for sx in [-0.94, 0.94]:
 		var edge := MeshInstance3D.new()
 		var edge_mesh := CylinderMesh.new()
@@ -538,7 +644,6 @@ func _build_car() -> VehicleBody3D:
 		tip.position = Vector3(sx * 0.72, 0.02, -2.58)
 		tip.material_override = chrome
 		body.add_child(tip)
-	_box(body, Vector3(1.15, 0.07, 1.15), Vector3(0, 1.20, 1.72), paint)
 	var skid := _box(body, Vector3(1.5, 0.08, 0.7), Vector3(0, 0.02, 2.35), chrome)
 	skid.rotation.x = 0.28
 	for wx in [-0.45, 0.45]:
@@ -702,6 +807,8 @@ func _process(_delta: float) -> void:
 	camera.look_at(car.global_position + car.global_transform.basis.z * 6.5 + Vector3.UP * 1.35)
 	if speed_label:
 		speed_label.text = "%d km/h" % int(car.linear_velocity.length() * 3.6)
+	if fps_label:
+		fps_label.text = "%d FPS  Q%d" % [Engine.get_frames_per_second(), quality_level]
 	if engine_player:
 		engine_player.pitch_scale = 0.75 + clampf(car.linear_velocity.length() / 42.0, 0.0, 1.7)
 	for item in collectibles:
@@ -725,12 +832,12 @@ func _process(_delta: float) -> void:
 		_persist()
 		if garage_label:
 			garage_label.text = "Paint changed, restart to apply fully. Index %d" % paint_index
-	if Input.is_key_pressed(KEY_1):
-		get_viewport().scaling_3d_scale = 0.75
-	if Input.is_key_pressed(KEY_2):
-		get_viewport().scaling_3d_scale = 0.9
-	if Input.is_key_pressed(KEY_3):
-		get_viewport().scaling_3d_scale = 1.0
+	if key_tapped(KEY_1):
+		_apply_quality(1)
+	if key_tapped(KEY_2):
+		_apply_quality(2)
+	if key_tapped(KEY_3):
+		_apply_quality(3)
 	if key_tapped(KEY_M):
 		map_open = true
 	if Input.is_key_pressed(KEY_ESCAPE):
@@ -759,6 +866,9 @@ var paint_index := 0
 var collectibles: Array = []
 var beacon: MeshInstance3D
 var sun_ref: DirectionalLight3D
+var env_ref: Environment
+var quality_level := 0
+var fps_label: Label
 var time_index := 0
 var key_was_down := {}
 var paint_colors := [Color(0.92,0.91,0.88), Color(0.62,0.16,0.14), Color(0.14,0.28,0.42), Color(0.16,0.34,0.26), Color(0.85,0.62,0.20), Color(0.12,0.12,0.13)]
@@ -1025,6 +1135,16 @@ func _build_hud() -> void:
 	speed_label.add_theme_constant_override("shadow_offset_x", 2)
 	speed_label.add_theme_constant_override("shadow_offset_y", 2)
 	layer.add_child(speed_label)
+	fps_label = Label.new()
+	fps_label.text = "-- FPS  Q1"
+	fps_label.add_theme_font_size_override("font_size", 20)
+	fps_label.add_theme_color_override("font_color", Color(0.85, 0.68, 0.28))
+	fps_label.add_theme_color_override("font_shadow_color", Color(0.05, 0.06, 0.08, 0.9))
+	fps_label.add_theme_constant_override("shadow_offset_x", 2)
+	fps_label.add_theme_constant_override("shadow_offset_y", 2)
+	fps_label.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	fps_label.position = Vector2(-190, -125)
+	layer.add_child(fps_label)
 	var minimap := Control.new()
 	minimap.set_script(load("res://scripts/minimap.gd"))
 	minimap.position = Vector2(18, 52)

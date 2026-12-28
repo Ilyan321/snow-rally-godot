@@ -7,3 +7,11 @@
   https://polyhaven.com/a/asphalt_snow
 Binaries cannot push via text snapshot tool; download on PC with README commands.
 Game loads them if present, procedural fallback otherwise.
+
+## Blender SUV (own model, no licence issue)
+`tools/blender_make_suv.py` models Alpen G Offroad in Blender (bevel+subdiv,
+smooth shading, Principled PBR numbers) and exports `assets/models/alpen_g.glb`.
+Run on any PC with Blender: `blender -b --python tools/blender_make_suv.py`
+Binary .glb cannot travel via text push; in-game smooth body is the GDScript
+loft in scripts/main.gd (`_loft_mesh`), same proportions/materials.
+CC0 materials/maps only: Poly Haven HDRI + snow/asphalt PBR (above).
