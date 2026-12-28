@@ -47,6 +47,21 @@ func _ready() -> void:
 	camera.far = 2500.0
 	add_child(camera)
 
+func _noise_texture(freq: float, contrast: float = 0.55) -> NoiseTexture2D:
+	var tex := NoiseTexture2D.new()
+	tex.width = 256
+	tex.height = 256
+	tex.seamless = true
+	var noise := FastNoiseLite.new()
+	noise.frequency = freq
+	noise.fractal_octaves = 4
+	tex.noise = noise
+	var ramp := Gradient.new()
+	ramp.set_color(0, Color(1.0 - contrast, 1.0 - contrast, 1.0 - contrast))
+	ramp.set_color(1, Color(1, 1, 1))
+	tex.color_ramp = ramp
+	return tex
+
 func _mat(color: Color, roughness := 0.9, metallic := 0.0) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_color = color
@@ -217,6 +232,11 @@ func _build_village() -> void:
 		add_child(house)
 		var palette := [Color(0.42, 0.30, 0.20), Color(0.55, 0.42, 0.30), Color(0.38, 0.30, 0.24), Color(0.62, 0.52, 0.40), Color(0.34, 0.26, 0.20)]
 		var wall := _mat(palette[i % palette.size()], 0.92)
+		wall.albedo_texture = _noise_texture(0.045, 0.38)
+		wall.uv1_scale = Vector3(2.5, 1.6, 1)
+		wall.normal_enabled = true
+		wall.normal_texture = _noise_texture(0.09, 0.5)
+		wall.normal_scale = 0.55
 		_box(house, Vector3(9.3, 1.1, 11.3), Vector3(0, 0.55, 0), _mat(Color(0.45, 0.44, 0.42), 1.0))
 		_box(house, Vector3(9, 6, 11), Vector3(0, 3.4, 0), wall)
 		_box(house, Vector3(9.25, 0.28, 11.25), Vector3(0, 6.35, 0), _mat(Color(0.92, 0.90, 0.85), 0.9))
