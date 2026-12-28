@@ -520,6 +520,12 @@ func _process(_delta: float) -> void:
 		speed_label.text = "%d km/h" % int(car.linear_velocity.length() * 3.6)
 	if engine_player:
 		engine_player.pitch_scale = 0.75 + clampf(car.linear_velocity.length() / 42.0, 0.0, 1.7)
+	if Input.is_key_pressed(KEY_1):
+		get_viewport().scaling_3d_scale = 0.75
+	if Input.is_key_pressed(KEY_2):
+		get_viewport().scaling_3d_scale = 0.9
+	if Input.is_key_pressed(KEY_3):
+		get_viewport().scaling_3d_scale = 1.0
 	if Input.is_key_pressed(KEY_M):
 		map_open = true
 	if Input.is_key_pressed(KEY_ESCAPE):
