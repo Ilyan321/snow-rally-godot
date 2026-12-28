@@ -322,7 +322,7 @@ func _build_car() -> VehicleBody3D:
 	body.angular_damp = 2.4
 	body.linear_damp = 0.12
 	add_child(body)
-	var paint := _mat(Color(0.92, 0.91, 0.88), 0.16, 0.18)
+	var paint := _mat(paint_colors[int(save_data.get("paint", 0)) % paint_colors.size()], 0.16, 0.18)
 	paint.metallic_specular = 0.85
 	paint.clearcoat_enabled = true
 	paint.clearcoat = 1.0
@@ -520,6 +520,12 @@ func _process(_delta: float) -> void:
 		speed_label.text = "%d km/h" % int(car.linear_velocity.length() * 3.6)
 	if engine_player:
 		engine_player.pitch_scale = 0.75 + clampf(car.linear_velocity.length() / 42.0, 0.0, 1.7)
+	if Input.is_key_pressed(KEY_P):
+		paint_index = (paint_index + 1) % paint_colors.size()
+		save_data["paint"] = paint_index
+		_persist()
+		if garage_label:
+			garage_label.text = "Paint changed, restart to apply fully. Index %d" % paint_index
 	if Input.is_key_pressed(KEY_1):
 		get_viewport().scaling_3d_scale = 0.75
 	if Input.is_key_pressed(KEY_2):
@@ -544,6 +550,8 @@ var save_data := {"name": "Ilyan", "level": 1, "xp": 0, "credits": 2500, "medals
 var garage_label: Label
 var engine_player: AudioStreamPlayer
 var map_open := false
+var paint_index := 0
+var paint_colors := [Color(0.92,0.91,0.88), Color(0.62,0.16,0.14), Color(0.14,0.28,0.42), Color(0.16,0.34,0.26), Color(0.85,0.62,0.20), Color(0.12,0.12,0.13)]
 var challenge_label: Label
 var challenge_time := -1.0
 var checkpoints: Array = []
