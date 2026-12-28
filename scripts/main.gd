@@ -16,6 +16,19 @@ func _ready() -> void:
 	_build_landmarks()
 	_build_village_pines()
 	_build_collectibles()
+	beacon = MeshInstance3D.new()
+	var beacon_mesh := CylinderMesh.new()
+	beacon_mesh.top_radius = 1.6
+	beacon_mesh.bottom_radius = 2.4
+	beacon_mesh.height = 34.0
+	beacon.mesh = beacon_mesh
+	var beacon_mat := StandardMaterial3D.new()
+	beacon_mat.albedo_color = Color(0.85, 0.68, 0.28, 0.20)
+	beacon_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	beacon_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	beacon.material_override = beacon_mat
+	beacon.visible = false
+	add_child(beacon)
 	_contact_ao(self, Vector3(82, 0.05, 232), 9.0, 0.28)
 	_build_lamps()
 	_build_snow()
@@ -75,7 +88,7 @@ func _build_environment() -> void:
 	var sun := DirectionalLight3D.new()
 	sun_ref = sun
 	sun.rotation_degrees = Vector3(-38, -35, 0)
-	sun.light_energy = 1.55
+	sun.light_energy = 1.85
 	sun.light_color = Color(1, 0.9, 0.75)
 	sun.shadow_enabled = true
 	sun.shadow_blur = 2.4
@@ -111,7 +124,7 @@ func _build_environment() -> void:
 	e.fog_enabled = true
 	e.fog_light_color = Color(0.84, 0.88, 0.89)
 	e.fog_density = 0.00012
-	e.tonemap_exposure = 0.64
+	e.tonemap_exposure = 0.70
 	e.ambient_light_energy = 0.38
 	e.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	e.adjustment_enabled = true
@@ -414,6 +427,13 @@ func _build_car() -> VehicleBody3D:
 	_box(body, Vector3(1.65, 0.34, 0.42), Vector3(0, 1.18, 0.72), seat_mat)
 	for gx in [-0.55, -0.18, 0.18, 0.55]:
 		_box(body, Vector3(0.09, 0.52, 0.06), Vector3(gx, 0.75, 2.44), _mat(Color(0.72, 0.74, 0.76), 0.35, 0.7))
+	for sx in [-1.0, 1.0]:
+		var chamfer := _box(body, Vector3(0.18, 1.08, 0.18), Vector3(sx * 0.98, 0.58, 2.30), paint)
+		chamfer.rotation.y = sx * 0.65
+		var rear_chamfer := _box(body, Vector3(0.18, 1.08, 0.18), Vector3(sx * 0.98, 0.58, -2.30), paint)
+		rear_chamfer.rotation.y = -sx * 0.65
+		_box(body, Vector3(0.08, 0.08, 3.18), Vector3(sx * 0.99, 1.94, -0.62), black)
+	_box(body, Vector3(2.0, 0.10, 0.22), Vector3(0, 1.94, 0.92), paint)
 	var col := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
 	shape.size = Vector3(2.02, 1.6, 4.72)
@@ -588,6 +608,12 @@ func _process(_delta: float) -> void:
 		map_open = true
 	if Input.is_key_pressed(KEY_ESCAPE):
 		map_open = false
+	if beacon:
+		if challenge_time >= 0.0 and next_checkpoint < checkpoints.size():
+			beacon.visible = true
+			beacon.global_position = checkpoints[next_checkpoint] + Vector3(0, 17, 0)
+		else:
+			beacon.visible = false
 	var minimap := get_node_or_null("CanvasLayer/Minimap")
 	if minimap:
 		minimap.car_pos = car.global_position
@@ -604,6 +630,7 @@ var engine_player: AudioStreamPlayer
 var map_open := false
 var paint_index := 0
 var collectibles: Array = []
+var beacon: MeshInstance3D
 var sun_ref: DirectionalLight3D
 var time_index := 0
 var key_was_down := {}
@@ -981,6 +1008,16 @@ func _build_village_pines() -> void:
 			cone.position.y = 4.4 + layer * 1.85
 			cone.material_override = snow_cap if layer == 3 else pine
 			tree.add_child(cone)
+			var branch := MeshInstance3D.new()
+			var bs := SphereMesh.new()
+			bs.radius = 2.35 - layer * 0.48
+			bs.height = 0.85
+			bs.radial_segments = 11
+			bs.rings = 5
+			branch.mesh = bs
+			branch.position.y = 3.55 + layer * 1.85
+			branch.material_override = pine
+			tree.add_child(branch)
 
 
 func _build_collectibles() -> void:
