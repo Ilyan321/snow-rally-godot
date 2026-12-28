@@ -64,6 +64,7 @@ func _ready() -> void:
 	camera = Camera3D.new()
 	camera.fov = 62.0
 	camera.far = 2500.0
+	camera.global_position = Vector3(40, 4.2, 216)
 	add_child(camera)
 
 func _noise_texture(freq: float, contrast: float = 0.55) -> NoiseTexture2D:
@@ -872,17 +873,22 @@ func _physics_process(delta: float) -> void:
 		car.linear_velocity = Vector3.ZERO
 		car.angular_velocity = Vector3.ZERO
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if not car or not camera:
 		return
 	var speed_ms := car.linear_velocity.length()
-	var desired := car.global_position - car.global_transform.basis.z * (8.4 + clampf(speed_ms * 0.028, 0.0, 1.4)) + Vector3.UP * 3.1
-	camera.global_position = camera.global_position.lerp(desired, 0.08)
-	camera.fov = lerpf(camera.fov, 62.0 + clampf((speed_ms - 14.0) * 0.32, 0.0, 9.0), 0.045)
+	var desired := car.global_position - car.global_transform.basis.z * 8.0 + Vector3.UP * 3.0
+	var cam_t := 1.0 - exp(-7.5 * delta)
+	camera.global_position = camera.global_position.lerp(desired, cam_t)
+	if camera.global_position.distance_to(desired) > 14.0:
+		camera.global_position = desired
+	camera.fov = lerpf(camera.fov, 62.0 + clampf((speed_ms - 16.0) * 0.10, 0.0, 3.0), 1.0 - exp(-2.5 * delta))
 	camera.h_offset = sin(Time.get_ticks_msec() * 0.018) * clampf(speed_ms * 0.00045, 0.0, 0.018)
-	camera.look_at(car.global_position + car.global_transform.basis.z * 6.5 + Vector3.UP * 1.35)
+	camera.look_at(car.global_position + car.global_transform.basis.z * 4.5 + Vector3.UP * 1.35)
 	if speed_label:
 		speed_label.text = "%d km/h" % int(car.linear_velocity.length() * 3.6)
+	if speed_blur:
+		(speed_blur.material as ShaderMaterial).set_shader_parameter("strength", clampf((speed_ms - 15.0) / 18.0, 0.0, 1.0))
 	if fps_label:
 		fps_label.text = "%d FPS  Q%d" % [Engine.get_frames_per_second(), quality_level]
 	if engine_player:
@@ -945,6 +951,7 @@ var sun_ref: DirectionalLight3D
 var env_ref: Environment
 var quality_level := 0
 var fps_label: Label
+var speed_blur: ColorRect
 var time_index := 0
 var key_was_down := {}
 var paint_colors := [Color(0.92,0.91,0.88), Color(0.62,0.16,0.14), Color(0.14,0.28,0.42), Color(0.16,0.34,0.26), Color(0.85,0.62,0.20), Color(0.12,0.12,0.13)]
@@ -1217,6 +1224,15 @@ func _build_hud() -> void:
 	speed_label.add_theme_color_override("font_shadow_color", Color(0.05, 0.06, 0.08, 0.85))
 	speed_label.add_theme_constant_override("shadow_offset_x", 2)
 	speed_label.add_theme_constant_override("shadow_offset_y", 2)
+	speed_blur = ColorRect.new()
+	speed_blur.set_anchors_preset(Control.PRESET_FULL_RECT)
+	speed_blur.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var blur_shader := Shader.new()
+	blur_shader.code = "shader_type canvas_item; uniform float strength : hint_range(0.0, 1.0) = 0.0; void fragment() { vec2 c = UV - vec2(0.5); float d = length(c * vec2(1.25, 1.7)); float a = smoothstep(0.34, 0.78, d) * strength * 0.42; COLOR = vec4(vec3(0.92, 0.95, 1.0), a); }"
+	var blur_mat := ShaderMaterial.new()
+	blur_mat.shader = blur_shader
+	speed_blur.material = blur_mat
+	layer.add_child(speed_blur)
 	layer.add_child(speed_label)
 	fps_label = Label.new()
 	fps_label.text = "-- FPS  Q1"
