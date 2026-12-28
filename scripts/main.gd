@@ -292,6 +292,31 @@ func _box(parent: Node, size: Vector3, pos: Vector3, mat: Material, rot_y := 0.0
 	parent.add_child(mi)
 	return mi
 
+func _solid(parent: Node, size: Vector3, pos: Vector3, rot_y := 0.0) -> void:
+	var body := StaticBody3D.new()
+	body.physics_material_override = PhysicsMaterial.new()
+	body.physics_material_override.friction = 0.9
+	body.physics_material_override.bounce = 0.05
+	var col := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = size
+	col.shape = shape
+	col.position = pos
+	col.rotation.y = rot_y
+	body.add_child(col)
+	parent.add_child(body)
+
+func _solid_cyl(parent: Node, radius: float, height: float, pos: Vector3) -> void:
+	var body := StaticBody3D.new()
+	var col := CollisionShape3D.new()
+	var shape := CylinderShape3D.new()
+	shape.radius = radius
+	shape.height = height
+	col.shape = shape
+	col.position = pos
+	body.add_child(col)
+	parent.add_child(body)
+
 func _build_village() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 42
@@ -383,6 +408,7 @@ func _build_forest() -> void:
 		t.position.y = 1.6 * s
 		t.material_override = trunk
 		tree.add_child(t)
+		_solid_cyl(tree, 0.48 * s, 3.4 * s, Vector3(0, 1.7 * s, 0))
 		tree.rotation.y = rng.randf() * TAU
 		for layer in 4:
 			var cone := MeshInstance3D.new()
@@ -921,6 +947,8 @@ func _build_props() -> void:
 		_box(self, Vector3(0.14, 1.0, 0.14), Vector3(52.0, 0.5, i), fence)
 	_box(self, Vector3(0.1, 0.14, 400), Vector3(28.0, 0.85, 10), fence)
 	_box(self, Vector3(0.1, 0.14, 400), Vector3(52.0, 0.85, 10), fence)
+	_solid(self, Vector3(0.22, 1.05, 400), Vector3(28.0, 0.52, 10))
+	_solid(self, Vector3(0.22, 1.05, 400), Vector3(52.0, 0.52, 10))
 	var crate_mat := _mat(Color(0.45, 0.33, 0.20), 0.72)
 	crate_mat.albedo_texture = _noise_texture(0.10, 0.4)
 	var barrel_mat := _mat(Color(0.30, 0.38, 0.44), 0.55, 0.65)
@@ -951,6 +979,9 @@ func _build_props() -> void:
 			log_mi.position = Vector3(side_x + 1.8, 0.2 + (log_i / 3) * 0.34, i - 1.5 + (log_i % 3) * 0.37)
 			log_mi.material_override = log_mat
 			add_child(log_mi)
+		_solid(self, Vector3(1.7, 1.0, 2.6), Vector3(side_x, 0.5, i + 0.6))
+		_solid_cyl(self, 0.4, 1.05, Vector3(side_x - 0.9, 0.52, i + 2.2))
+		_solid(self, Vector3(2.5, 0.75, 1.4), Vector3(side_x + 1.8, 0.38, i - 1.1))
 		_contact_ao(self, Vector3(side_x, 0.05, i), 2.0, 0.26)
 	for i in 90:
 		var x := rng.randf_range(-520.0, 520.0)
@@ -969,6 +1000,7 @@ func _build_props() -> void:
 		r.rotation = Vector3(rng.randf(), rng.randf() * TAU, rng.randf())
 		r.material_override = rock
 		add_child(r)
+		_solid_cyl(self, sc * 0.85, sc * 1.3, Vector3(x, _height(x, z) + sc * 0.4, z))
 
 func _contact_ao(parent: Node3D, pos: Vector3, radius: float, opacity: float = 0.34) -> void:
 	var disc := MeshInstance3D.new()
@@ -1112,6 +1144,7 @@ func _build_lamps() -> void:
 			lamp.position = Vector3(sx, 0, i)
 			add_child(lamp)
 			_box(lamp, Vector3(0.16, 5.2, 0.16), Vector3(0, 2.6, 0), pole)
+			_solid_cyl(lamp, 0.22, 5.2, Vector3(0, 2.6, 0))
 			var b := MeshInstance3D.new()
 			var sphere := SphereMesh.new()
 			sphere.radius = 0.34
@@ -1344,6 +1377,7 @@ func _build_village_pines() -> void:
 		t.position.y = 1.7
 		t.material_override = trunk
 		tree.add_child(t)
+		_solid_cyl(tree, 0.42, 3.6, Vector3(0, 1.8, 0))
 		for layer in 4:
 			var cone := MeshInstance3D.new()
 			var cm := CylinderMesh.new()
@@ -1451,7 +1485,9 @@ func _build_parked_cars() -> void:
 		if glb_scene:
 			var inst: Node3D = glb_scene.instantiate()
 			car_node.add_child(inst)
-			_contact_ao(car_node, Vector3(0, 0.05, 0), 2.6, 0.30)
+			_solid(car_node, Vector3(1.9, 1.5, 4.4), Vector3(0, 0.75, 0))
+			_solid(car_node, Vector3(1.9, 1.5, 4.4), Vector3(0, 0.75, 0))
+		_contact_ao(car_node, Vector3(0, 0.05, 0), 2.6, 0.30)
 			continue
 		var paint := _mat(colors[i % colors.size()], 0.32, 0.75)
 		paint.clearcoat_enabled = true
@@ -1474,4 +1510,5 @@ func _build_parked_cars() -> void:
 				wheel.position = Vector3(wx, 0.36, wz)
 				wheel.material_override = tyre
 				car_node.add_child(wheel)
+		_solid(car_node, Vector3(1.9, 1.5, 4.4), Vector3(0, 0.75, 0))
 		_contact_ao(car_node, Vector3(0, 0.05, 0), 2.6, 0.30)
