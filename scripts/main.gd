@@ -439,6 +439,19 @@ func _build_car() -> VehicleBody3D:
 		mesh.rotation.z = PI / 2
 		mesh.material_override = _mat(Color(0.05, 0.05, 0.05), 0.95)
 		wheel.add_child(mesh)
+		var rim := MeshInstance3D.new()
+		var rim_mesh := CylinderMesh.new()
+		rim_mesh.top_radius = 0.24
+		rim_mesh.bottom_radius = 0.24
+		rim_mesh.height = 0.34
+		rim_mesh.radial_segments = 18
+		rim.mesh = rim_mesh
+		rim.rotation.z = PI / 2
+		rim.material_override = _mat(Color(0.72, 0.74, 0.76), 0.32, 0.75)
+		wheel.add_child(rim)
+		for spoke in 5:
+			var sp := _box(wheel, Vector3(0.36, 0.09, 0.42), Vector3.ZERO, _mat(Color(0.20, 0.21, 0.22), 0.6, 0.4))
+			sp.rotation.x = spoke * TAU / 5.0
 	return body
 
 func _physics_process(delta: float) -> void:
