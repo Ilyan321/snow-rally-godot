@@ -769,10 +769,12 @@ func _physics_process(delta: float) -> void:
 	car.engine_force = engine
 	car.brake = brake_smooth + (38.0 if Input.is_key_pressed(KEY_SPACE) else 0.0)
 	# Aero drag + downforce + rolling resistance: heavy, settles at speed.
-	car.apply_central_force(-car.linear_velocity * speed * 1.55)
+	car.apply_central_force(-car.linear_velocity * speed * 2.6)
 	car.apply_central_force(Vector3.DOWN * speed * speed * 2.4)
 	if throttle == 0.0 and speed > 0.4:
-		car.apply_central_force(-car.linear_velocity.normalized() * 620.0)
+		car.apply_central_force(-car.linear_velocity.normalized() * 2100.0)
+	if throttle == 0.0 and speed > 2.0:
+		car.brake = maxf(car.brake, clampf(speed * 0.55, 4.0, 18.0))
 	# Handbrake: rear grip drops for controlled slide, front keeps bite.
 	for wheel in car.get_children():
 		if wheel is VehicleWheel3D:
