@@ -5,6 +5,8 @@ extends Node3D
 var car: VehicleBody3D
 var camera: Camera3D
 var steer := 0.0
+var throttle_smooth := 0.0
+var brake_smooth := 0.0
 
 func _ready() -> void:
 	_build_environment()
@@ -487,11 +489,12 @@ func _build_car() -> VehicleBody3D:
 	var body := VehicleBody3D.new()
 	body.position = Vector3(40, 2.0, 205)
 	body.rotation.y = PI
-	body.mass = 1800.0
+	body.mass = 2450.0
+	body.inertia = Vector3(2600, 3200, 1400)
 	body.center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
 	body.center_of_mass = Vector3(0, -0.55, 0)
-	body.angular_damp = 2.4
-	body.linear_damp = 0.12
+	body.angular_damp = 3.2
+	body.linear_damp = 0.05
 	add_child(body)
 	var paint := _mat(paint_colors[int(save_data.get("paint", 0)) % paint_colors.size()], 0.30, 0.80)
 	paint.metallic_specular = 0.85
@@ -672,11 +675,12 @@ func _build_car() -> VehicleBody3D:
 		var wheel := VehicleWheel3D.new()
 		wheel.position = pos
 		wheel.wheel_radius = 0.42
-		wheel.wheel_friction_slip = 3.2
-		wheel.suspension_travel = 0.18
-		wheel.damping_compression = 0.85
-		wheel.damping_relaxation = 0.9
-		wheel.suspension_stiffness = 55.0
+		wheel.wheel_friction_slip = 2.6
+		wheel.suspension_travel = 0.24
+		wheel.suspension_max_force = 9000.0
+		wheel.damping_compression = 1.15
+		wheel.damping_relaxation = 1.35
+		wheel.suspension_stiffness = 72.0
 		wheel.use_as_steering = pos.z > 0
 		wheel.use_as_traction = true
 		body.add_child(wheel)
@@ -716,11 +720,38 @@ func _physics_process(delta: float) -> void:
 	var steer_input := Input.get_axis("ui_right", "ui_left") + (1.0 if Input.is_key_pressed(KEY_A) else 0.0) - (1.0 if Input.is_key_pressed(KEY_D) else 0.0)
 	steer_input = clampf(steer_input, -1.0, 1.0)
 	var speed := car.linear_velocity.length()
-	var target := steer_input * (0.35 + 0.65 * clampf(1.0 - speed / 55.0, 0.0, 1.0))
-	steer = move_toward(steer, target, 2.2 * delta)
-	car.steering = steer * 0.55
-	car.engine_force = throttle * (3400.0 + float(save_data.get("engine_stage", 0)) * 650.0)
-	car.brake = 28.0 if Input.is_key_pressed(KEY_SPACE) else 0.0
+	var forward_speed := car.global_transform.basis.z.dot(car.linear_velocity)
+	# Heavy SUV: throttle/brake ramp like real pedals, no tap snap.
+	throttle_smooth = move_toward(throttle_smooth, throttle, (1.6 if throttle > throttle_smooth else 3.2) * delta)
+	var target := steer_input * (0.22 + 0.78 * clampf(1.0 - speed / 48.0, 0.0, 1.0))
+	var steer_rate := lerpf(2.6, 0.85, clampf(speed / 42.0, 0.0, 1.0))
+	if steer_input == 0.0:
+		steer_rate *= 1.7
+	steer = move_toward(steer, target, steer_rate * delta)
+	car.steering = steer * 0.52
+	var power := 5200.0 + float(save_data.get("engine_stage", 0)) * 850.0
+	var engine := 0.0
+	var brake_target := 0.0
+	if throttle_smooth > 0.02:
+		engine = throttle_smooth * power * clampf(1.15 - speed / 62.0, 0.25, 1.15)
+	elif throttle_smooth < -0.02:
+		if forward_speed > 1.2:
+			brake_target = -throttle_smooth * 42.0
+		else:
+			engine = throttle_smooth * power * 0.42
+	brake_smooth = move_toward(brake_smooth, brake_target, 55.0 * delta)
+	car.engine_force = engine
+	car.brake = brake_smooth + (38.0 if Input.is_key_pressed(KEY_SPACE) else 0.0)
+	# Aero drag + downforce + rolling resistance: heavy, settles at speed.
+	car.apply_central_force(-car.linear_velocity * speed * 1.55)
+	car.apply_central_force(Vector3.DOWN * speed * speed * 2.4)
+	if throttle == 0.0 and speed > 0.4:
+		car.apply_central_force(-car.linear_velocity.normalized() * 620.0)
+	# Handbrake: rear grip drops for controlled slide, front keeps bite.
+	for wheel in car.get_children():
+		if wheel is VehicleWheel3D:
+			var rear := wheel.position.z < 0.0
+			wheel.wheel_friction_slip = 1.15 if (rear and Input.is_key_pressed(KEY_SPACE)) else 2.6
 	if Input.is_key_pressed(KEY_E) and challenge_time < 0.0:
 		for def in challenge_defs():
 			if car.global_position.distance_to(def["start"]) < 30.0:
