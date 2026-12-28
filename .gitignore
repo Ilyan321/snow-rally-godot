@@ -1,3 +1,5 @@
 .godot/
 assets/hdri/*.exr
 assets/textures/*.jpg
+assets/models/private_test.glb
+assets/models/*.glb

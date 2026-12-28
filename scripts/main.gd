@@ -736,6 +736,14 @@ func _build_car() -> VehicleBody3D:
 			var ang := tread * TAU / 14.0
 			var tb := _box(wheel, Vector3(0.38, 0.09, 0.16), Vector3(0, sin(ang) * 0.43, cos(ang) * 0.43), _mat(Color(0.10, 0.11, 0.12), 0.72))
 			tb.rotation.x = -ang
+	if ResourceLoader.exists("res://assets/models/private_test.glb"):
+		for child in body.get_children():
+			if child is MeshInstance3D:
+				child.visible = false
+		var test_scene: PackedScene = load("res://assets/models/private_test.glb")
+		var test_inst: Node3D = test_scene.instantiate()
+		test_inst.name = "PrivateTestModel"
+		body.add_child(test_inst)
 	return body
 
 func _physics_process(delta: float) -> void:
