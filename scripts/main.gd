@@ -1405,12 +1405,23 @@ func _build_parked_cars() -> void:
 	var colors := [Color(0.62, 0.16, 0.14), Color(0.14, 0.28, 0.42), Color(0.16, 0.34, 0.26), Color(0.85, 0.62, 0.20), Color(0.30, 0.30, 0.32)]
 	var glass := _mat(Color(0.05, 0.08, 0.10), 0.08)
 	var tyre := _mat(Color(0.12, 0.13, 0.14), 0.70)
+	# CC0 fictional rally glbs (kayquer, CC0-1.0) if downloaded, else boxes.
+	var glb_paths := ["res://assets/models/rally_hatchback_agata.glb", "res://assets/models/rally_pickup_chapadao.glb", "res://assets/models/rally_sedan_candeia.glb"]
+	var glb_scenes: Array = []
+	for gp in glb_paths:
+		glb_scenes.append(load(gp) if ResourceLoader.exists(gp) else null)
 	for i in 10:
 		var car_node := Node3D.new()
 		var side := -1.0 if i % 2 == 0 else 1.0
 		car_node.position = Vector3(40.0 + side * 8.5, 0, -150.0 + i * 38.0)
 		car_node.rotation.y = 0.0 if side < 0 else PI
 		add_child(car_node)
+		var glb_scene = glb_scenes[i % glb_scenes.size()]
+		if glb_scene:
+			var inst: Node3D = glb_scene.instantiate()
+			car_node.add_child(inst)
+			_contact_ao(car_node, Vector3(0, 0.05, 0), 2.6, 0.30)
+			continue
 		var paint := _mat(colors[i % colors.size()], 0.32, 0.75)
 		paint.clearcoat_enabled = true
 		paint.clearcoat = 1.0

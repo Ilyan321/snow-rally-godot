@@ -15,3 +15,17 @@ Run on any PC with Blender: `blender -b --python tools/blender_make_suv.py`
 Binary .glb cannot travel via text push; in-game smooth body is the GDScript
 loft in scripts/main.gd (`_loft_mesh`), same proportions/materials.
 CC0 materials/maps only: Poly Haven HDRI + snow/asphalt PBR (above).
+
+## CC0 cars evaluated (2026-12-28)
+- kayquer/rally-cars-low-poly-3d-models: CC0-1.0 LICENSE file in repo,
+  fictional brands/liveries, low-poly retro glb (~200KB, ~3-4.5k tris).
+  Used for parked cars: rally_hatchback_agata, rally_pickup_chapadao,
+  rally_sedan_candeia. Credit welcome: Kayque Rotondo. NOT realistic hero.
+- Kenney Car Kit: CC0, stylised low-poly. Quaternius vehicles: CC0 per pack
+  (check each pack, some QAL). Poly Haven: CC0 HDRI/PBR maps only.
+- Realistic branded car glbs on GitHub: trademark/no licence, NOT used.
+- Maps: no whole-map downloads; Poly Haven/ambientCG PBR + HDRI only.
+Download parked glbs:
+```bash
+mkdir -p assets/models && cd assets/models && for f in rally_hatchback_agata rally_pickup_chapadao rally_sedan_candeia; do curl -L -o $f.glb https://raw.githubusercontent.com/kayquer/rally-cars-low-poly-3d-models/main/models/$f.glb; done && cd ../..
+```
