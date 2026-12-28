@@ -234,8 +234,8 @@ func _box(parent: Node, size: Vector3, pos: Vector3, mat: Material, rot_y := 0.0
 func _build_village() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 42
-	var wood := _mat(Color(0.36, 0.25, 0.17), 0.92)
-	var roof := _mat(Color(0.95, 0.93, 0.89), 0.95)
+	var wood := _mat(Color(0.36, 0.25, 0.17), 0.70)
+	var roof := _mat(Color(0.92, 0.91, 0.89), 0.72)
 	var window_mat := _mat(Color(1, 0.79, 0.47), 0.4)
 	window_mat.emission_enabled = true
 	window_mat.emission = Color(1, 0.62, 0.24)
@@ -249,7 +249,7 @@ func _build_village() -> void:
 		house.rotation.y = rng.randf() * PI
 		add_child(house)
 		var palette := [Color(0.42, 0.30, 0.20), Color(0.55, 0.42, 0.30), Color(0.38, 0.30, 0.24), Color(0.62, 0.52, 0.40), Color(0.34, 0.26, 0.20)]
-		var wall := _mat(palette[i % palette.size()], 0.92)
+		var wall := _mat(palette[i % palette.size()], 0.70)
 		wall.albedo_texture = _noise_texture(0.045, 0.38)
 		wall.uv1_scale = Vector3(2.5, 1.6, 1)
 		wall.normal_enabled = true
@@ -261,9 +261,9 @@ func _build_village() -> void:
 		for cx in [-4.45, 4.45]:
 			_box(house, Vector3(0.32, 6.0, 0.32), Vector3(cx, 3.4, 5.45), _mat(Color(0.92, 0.90, 0.85), 0.9))
 			_box(house, Vector3(0.32, 6.0, 0.32), Vector3(cx, 3.4, -5.45), _mat(Color(0.92, 0.90, 0.85), 0.9))
-		_box(house, Vector3(6.5, 0.22, 1.5), Vector3(0, 4.55, 6.1), _mat(Color(0.30, 0.21, 0.14), 0.92))
+		_box(house, Vector3(6.5, 0.22, 1.5), Vector3(0, 4.55, 6.1), _mat(Color(0.30, 0.21, 0.14), 0.70))
 		for bx in range(-3, 4):
-			_box(house, Vector3(0.1, 0.85, 0.1), Vector3(bx, 5.05, 6.8), _mat(Color(0.30, 0.21, 0.14), 0.92))
+			_box(house, Vector3(0.1, 0.85, 0.1), Vector3(bx, 5.05, 6.8), _mat(Color(0.30, 0.21, 0.14), 0.70))
 		var roof_mi := MeshInstance3D.new()
 		var prism := PrismMesh.new()
 		prism.size = Vector3(10, 3.2, 12)
@@ -278,7 +278,7 @@ func _build_village() -> void:
 		_box(house, Vector3(8.6, 0.28, 10.6), Vector3(0, 8.55, 0), roof)
 		_box(house, Vector3(0.9, 2.2, 0.9), Vector3(2.6, 8.2, -2.5), _mat(Color(0.48, 0.42, 0.38), 1.0))
 		_box(house, Vector3(1.3, 2.6, 0.12), Vector3(0, 1.3, 5.56), _mat(Color(0.16, 0.11, 0.08), 0.9))
-		_box(house, Vector3(4.5, 0.25, 2.2), Vector3(0, 2.9, 6.4), _mat(Color(0.30, 0.21, 0.14), 0.92))
+		_box(house, Vector3(4.5, 0.25, 2.2), Vector3(0, 2.9, 6.4), _mat(Color(0.30, 0.21, 0.14), 0.70))
 		for w in 4:
 			_box(house, Vector3(1.22, 1.42, 0.08), Vector3(-3 + w * 2, 3.55, 5.54), _mat(Color(0.92, 0.90, 0.85), 0.85))
 			_box(house, Vector3(1, 1.2, 0.1), Vector3(-3 + w * 2, 3.55, 5.58), window_mat)
@@ -295,9 +295,9 @@ func _build_village() -> void:
 func _build_forest() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7
-	var pine := _mat(Color(0.10, 0.22, 0.16), 0.96)
-	var pine2 := _mat(Color(0.14, 0.28, 0.19), 0.96)
-	var pine_snow := _mat(Color(0.88, 0.91, 0.92), 0.95)
+	var pine := _mat(Color(0.10, 0.22, 0.16), 0.88)
+	var pine2 := _mat(Color(0.14, 0.28, 0.19), 0.88)
+	var pine_snow := _mat(Color(0.90, 0.91, 0.70), 0.72)
 	var trunk := _mat(Color(0.29, 0.22, 0.17), 1.0)
 	for i in 700:
 		var angle := rng.randf() * TAU
@@ -346,7 +346,7 @@ func _build_car() -> VehicleBody3D:
 	paint.clearcoat_roughness = 0.05
 	paint.albedo_texture = _noise_texture(0.35, 0.10)
 	paint.uv1_scale = Vector3(4, 4, 1)
-	var glass := _mat(Color(0.03, 0.06, 0.08), 0.05, 0.85)
+	var glass := _mat(Color(0.03, 0.06, 0.08), 0.05, 0.0)
 	glass.metallic_specular = 1.0
 	_box(body, Vector3(2.02, 1.15, 4.72), Vector3(0, 0.55, 0), paint)
 	_box(body, Vector3(1.9, 0.95, 3.05), Vector3(0, 1.45, -0.62), glass)
@@ -428,14 +428,14 @@ func _build_car() -> VehicleBody3D:
 		_box(body, Vector3(0.34, 0.26, 0.16), Vector3(sx, 1.78, -0.22), seat_mat)
 	_box(body, Vector3(1.65, 0.34, 0.42), Vector3(0, 1.18, 0.72), seat_mat)
 	for gx in [-0.55, -0.18, 0.18, 0.55]:
-		_box(body, Vector3(0.09, 0.52, 0.06), Vector3(gx, 0.75, 2.44), _mat(Color(0.72, 0.74, 0.76), 0.35, 0.7))
+		_box(body, Vector3(0.09, 0.52, 0.06), Vector3(gx, 0.75, 2.44), _mat(Color(0.91, 0.93, 0.94), 0.05, 1.0))
 	for sx in [-1.0, 1.0]:
 		var chamfer := _box(body, Vector3(0.18, 1.08, 0.18), Vector3(sx * 0.98, 0.58, 2.30), paint)
 		chamfer.rotation.y = sx * 0.65
 		var rear_chamfer := _box(body, Vector3(0.18, 1.08, 0.18), Vector3(sx * 0.98, 0.58, -2.30), paint)
 		rear_chamfer.rotation.y = -sx * 0.65
 		_box(body, Vector3(0.08, 0.08, 3.18), Vector3(sx * 0.99, 1.94, -0.62), black)
-	_box(body, Vector3(2.0, 0.10, 0.22), Vector3(0, 1.94, 0.92), paint)
+	_box(body, Vector3(2.0, 0.10, 0.22), Vector3(0, 1.94, 0.70), paint)
 	var col := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
 	shape.size = Vector3(2.02, 1.6, 4.72)
@@ -461,7 +461,7 @@ func _build_car() -> VehicleBody3D:
 		cyl.height = 0.36
 		mesh.mesh = cyl
 		mesh.rotation.z = PI / 2
-		mesh.material_override = _mat(Color(0.05, 0.05, 0.05), 0.95)
+		mesh.material_override = _mat(Color(0.12, 0.13, 0.14), 0.70, 0.0)
 		wheel.add_child(mesh)
 		var rim := MeshInstance3D.new()
 		var rim_mesh := CylinderMesh.new()
@@ -471,7 +471,7 @@ func _build_car() -> VehicleBody3D:
 		rim_mesh.radial_segments = 18
 		rim.mesh = rim_mesh
 		rim.rotation.z = PI / 2
-		rim.material_override = _mat(Color(0.72, 0.74, 0.76), 0.32, 0.75)
+		rim.material_override = _mat(Color(0.84, 0.85, 0.87), 0.20, 1.0)
 		wheel.add_child(rim)
 		for spoke in 5:
 			var sp := _box(wheel, Vector3(0.36, 0.09, 0.42), Vector3.ZERO, _mat(Color(0.20, 0.21, 0.22), 0.6, 0.4))
@@ -647,7 +647,7 @@ var next_checkpoint := 0
 
 func _build_props() -> void:
 	var fence := _mat(Color(0.32, 0.23, 0.15), 0.95)
-	var rock := _mat(Color(0.42, 0.45, 0.48), 1.0)
+	var rock := _mat(Color(0.42, 0.45, 0.48), 0.82)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 99
 	for i in range(-190, 211, 14):
@@ -691,7 +691,7 @@ func _contact_ao(parent: Node3D, pos: Vector3, radius: float, opacity: float = 0
 	parent.add_child(disc)
 
 func _build_landmarks() -> void:
-	var stone := _mat(Color(0.72, 0.68, 0.60), 0.95)
+	var stone := _mat(Color(0.58, 0.54, 0.47), 0.78)
 	var church := Node3D.new()
 	church.position = Vector3(-52, 0, -38)
 	add_child(church)
@@ -726,11 +726,11 @@ func _build_landmarks() -> void:
 		sign.position = Vector3(31, 3.1, 178)
 		sign.rotation.y = rot
 		add_child(sign)
-	_box(self, Vector3(0.18, 3.2, 0.18), Vector3(28.6, 1.6, 178), _mat(Color(0.30, 0.21, 0.14), 0.92))
-	_box(self, Vector3(0.18, 3.2, 0.18), Vector3(33.4, 1.6, 178), _mat(Color(0.30, 0.21, 0.14), 0.92))
+	_box(self, Vector3(0.18, 3.2, 0.18), Vector3(28.6, 1.6, 178), _mat(Color(0.30, 0.21, 0.14), 0.70))
+	_box(self, Vector3(0.18, 3.2, 0.18), Vector3(33.4, 1.6, 178), _mat(Color(0.30, 0.21, 0.14), 0.70))
 
 func _build_roads() -> void:
-	var road_mat := _mat(Color(0.68, 0.72, 0.76), 0.42, 0.08)
+	var road_mat := _mat(Color(0.68, 0.72, 0.76), 0.42, 0.0)
 	road_mat.albedo_texture = _noise_texture(0.06, 0.30)
 	road_mat.uv1_scale = Vector3(1, 28, 1)
 	road_mat.normal_enabled = true
@@ -742,11 +742,11 @@ func _build_roads() -> void:
 	_box(self, Vector3(420, 0.08, 9), Vector3(0, 0.06, 0), road_mat)
 	_box(self, Vector3(9, 0.08, 520), Vector3(-210, 0.06, 60), road_mat)
 	_box(self, Vector3(520, 0.08, 9), Vector3(0, 0.06, 430), road_mat)
-	var line_mat := _mat(Color(0.48, 0.54, 0.60), 0.22, 0.15)
+	var line_mat := _mat(Color(0.48, 0.54, 0.60), 0.22, 0.0)
 	line_mat.metallic_specular = 0.9
 	_box(self, Vector3(1.1, 0.09, 420), Vector3(38.2, 0.07, 0), line_mat)
 	_box(self, Vector3(1.1, 0.09, 420), Vector3(41.8, 0.07, 0), line_mat)
-	var bank_mat := _mat(Color(0.88, 0.90, 0.92), 0.95)
+	var bank_mat := _mat(Color(0.90, 0.91, 0.70), 0.72)
 	for i in range(-200, 221, 18):
 		_box(self, Vector3(1.15, 0.42, 15), Vector3(34.2, 0.18, i), bank_mat)
 		_box(self, Vector3(1.15, 0.42, 15), Vector3(45.8, 0.18, i), bank_mat)
@@ -760,7 +760,7 @@ func _build_roads() -> void:
 	ice.mesh = ice_mesh
 	ice.position = Vector3(-370, -3.55, 60)
 	ice.scale = Vector3(1.0, 1.0, 1.22)
-	var ice_mat := _mat(Color(0.58, 0.73, 0.82), 0.10, 0.35)
+	var ice_mat := _mat(Color(0.58, 0.73, 0.82), 0.10, 0.0)
 	ice_mat.metallic_specular = 1.0
 	ice.material_override = ice_mat
 	add_child(ice)
@@ -868,7 +868,7 @@ func _build_hud() -> void:
 
 
 func _build_challenges() -> void:
-	var gold := _mat(Color(0.85, 0.68, 0.28), 0.45, 0.35)
+	var gold := _mat(Color(1.0, 0.77, 0.34), 0.32, 1.0)
 	gold.emission_enabled = true
 	gold.emission = Color(0.85, 0.62, 0.20)
 	gold.emission_energy_multiplier = 0.9
@@ -894,7 +894,7 @@ func _build_home() -> void:
 	var home := Node3D.new()
 	home.position = Vector3(82, 0, 232)
 	add_child(home)
-	var wood := _mat(Color(0.36, 0.25, 0.17), 0.92)
+	var wood := _mat(Color(0.36, 0.25, 0.17), 0.70)
 	_box(home, Vector3(11, 6, 10), Vector3(0, 3, 0), wood)
 	var roof_mi := MeshInstance3D.new()
 	var prism := PrismMesh.new()
@@ -976,9 +976,9 @@ func make_particles(parent: Node3D, pos: Vector3, amount: int, lifetime: float, 
 
 func _build_village_pines() -> void:
 	var trunk := _mat(Color(0.28, 0.19, 0.12), 1.0)
-	var pine := _mat(Color(0.10, 0.24, 0.17), 0.96)
+	var pine := _mat(Color(0.10, 0.24, 0.17), 0.88)
 	pine.albedo_texture = _noise_texture(0.14, 0.45)
-	var snow_cap := _mat(Color(0.88, 0.90, 0.91), 0.95)
+	var snow_cap := _mat(Color(0.90, 0.91, 0.70), 0.72)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 123
 	for i in 64:
@@ -1023,7 +1023,7 @@ func _build_village_pines() -> void:
 
 
 func _build_collectibles() -> void:
-	var gold := _mat(Color(0.85, 0.68, 0.28), 0.4, 0.4)
+	var gold := _mat(Color(1.0, 0.77, 0.34), 0.32, 1.0)
 	gold.emission_enabled = true
 	gold.emission = Color(0.85, 0.62, 0.20)
 	gold.emission_energy_multiplier = 1.2
