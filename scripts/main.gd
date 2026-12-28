@@ -28,6 +28,20 @@ func _ready() -> void:
 	make_particles(car, Vector3(-0.85, 0.25, -2.1), 110, 0.65, Color(0.94, 0.95, 0.96, 0.20), 0.07, 2.6, -4.5)
 	make_particles(car, Vector3(0.85, 0.25, -2.1), 110, 0.65, Color(0.94, 0.95, 0.96, 0.20), 0.07, 2.6, -4.5)
 	make_particles(car, Vector3(-0.62, 0.32, -2.62), 90, 1.15, Color(0.88, 0.90, 0.92, 0.30), 0.20, 1.15, 0.55)
+	engine_player = AudioStreamPlayer.new()
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_8_BITS
+	wav.mix_rate = 22050
+	var data := PackedByteArray()
+	for i in 22050:
+		data.append(128 + int(52.0 * sin(TAU * 55.0 * float(i) / 22050.0) + 24.0 * sin(TAU * 110.0 * float(i) / 22050.0)))
+	wav.data = data
+	wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	wav.loop_end = 22050
+	engine_player.stream = wav
+	engine_player.volume_db = -24.0
+	add_child(engine_player)
+	engine_player.play()
 	camera = Camera3D.new()
 	camera.fov = 62.0
 	camera.far = 2500.0
@@ -455,6 +469,12 @@ func _physics_process(delta: float) -> void:
 			challenge_time = -2.0
 	if Input.is_key_pressed(KEY_G) and garage_label:
 		garage_label.text = "GARAGE  %s  Level %d  XP %d  Credits %d\nCars: Alpen G Offroad (owned)\nKestrel Hatch R 18000 Lv2 | Vostok Sedan 26000 Lv3\nPress G near home" % [save_data.get("name", "Ilyan"), int(save_data.get("level", 1)), int(save_data.get("xp", 0)), int(save_data.get("credits", 2500))]
+	if Input.is_key_pressed(KEY_B) and int(save_data.get("credits", 0)) >= 18000 and int(save_data.get("level", 1)) >= 2:
+		save_data["credits"] = int(save_data["credits"]) - 18000
+		save_data["car"] = "Kestrel Hatch R"
+		_persist()
+		if garage_label:
+			garage_label.text = "Bought Kestrel Hatch R"
 	if Input.is_key_pressed(KEY_R):
 		car.global_position = Vector3(40, 1.2, 205)
 		car.linear_velocity = Vector3.ZERO
@@ -471,17 +491,26 @@ func _process(_delta: float) -> void:
 	camera.look_at(car.global_position + car.global_transform.basis.z * 6.5 + Vector3.UP * 1.35)
 	if speed_label:
 		speed_label.text = "%d km/h" % int(car.linear_velocity.length() * 3.6)
+	if engine_player:
+		engine_player.pitch_scale = 0.75 + clampf(car.linear_velocity.length() / 42.0, 0.0, 1.7)
+	if Input.is_key_pressed(KEY_M):
+		map_open = true
+	if Input.is_key_pressed(KEY_ESCAPE):
+		map_open = false
 	var minimap := get_node_or_null("CanvasLayer/Minimap")
 	if minimap:
 		minimap.car_pos = car.global_position
 		minimap.car_heading = car.rotation.y
 		minimap.markers = checkpoints
+		minimap.size = Vector2(620, 620) if map_open else Vector2(170, 170)
 		minimap.queue_redraw()
 
 
 var speed_label: Label
 var save_data := {"name": "Ilyan", "level": 1, "xp": 0, "credits": 2500, "medals": {}}
 var garage_label: Label
+var engine_player: AudioStreamPlayer
+var map_open := false
 var challenge_label: Label
 var challenge_time := -1.0
 var checkpoints: Array = []
