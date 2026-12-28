@@ -457,8 +457,10 @@ func _build_car() -> VehicleBody3D:
 func _physics_process(delta: float) -> void:
 	if not car:
 		return
-	var throttle := Input.get_axis("ui_down", "ui_up")
-	var steer_input := Input.get_axis("ui_right", "ui_left")
+	var throttle := Input.get_axis("ui_down", "ui_up") + (1.0 if Input.is_key_pressed(KEY_W) else 0.0) - (1.0 if Input.is_key_pressed(KEY_S) else 0.0)
+	throttle = clampf(throttle, -1.0, 1.0)
+	var steer_input := Input.get_axis("ui_right", "ui_left") + (1.0 if Input.is_key_pressed(KEY_A) else 0.0) - (1.0 if Input.is_key_pressed(KEY_D) else 0.0)
+	steer_input = clampf(steer_input, -1.0, 1.0)
 	var speed := car.linear_velocity.length()
 	var target := steer_input * (0.35 + 0.65 * clampf(1.0 - speed / 55.0, 0.0, 1.0))
 	steer = move_toward(steer, target, 2.2 * delta)
