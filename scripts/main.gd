@@ -795,7 +795,7 @@ func _physics_process(delta: float) -> void:
 	# Handbrake: rear grip drops for controlled slide, front keeps bite.
 	for wheel in car.get_children():
 		if wheel is VehicleWheel3D:
-			var rear := wheel.position.z < 0.0
+			var rear: bool = wheel.position.z < 0.0
 			wheel.wheel_friction_slip = 1.15 if (rear and Input.is_key_pressed(KEY_SPACE)) else 2.6
 	if Input.is_key_pressed(KEY_E) and challenge_time < 0.0:
 		for def in challenge_defs():
