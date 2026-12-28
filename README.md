@@ -37,3 +37,9 @@ for f in snow_02_diff_1k snow_02_nor_gl_1k snow_02_rough_1k; do curl -L -o $f.jp
 curl -L -o asphalt_snow_diff_1k.jpg https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/asphalt_snow/asphalt_snow_diff_1k.jpg
 cd ../..
 ```
+
+## Hero SUV model (CC0 Mint White SUV)
+```bash
+mkdir -p assets/models && curl -L -o assets/models/hero_suv.glb https://mint.gg/free-3d-models/download/white-suv.glb
+```
+Then run game, realistic hero SUV loads automatically.

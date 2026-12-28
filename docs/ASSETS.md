@@ -29,3 +29,19 @@ Download parked glbs:
 ```bash
 mkdir -p assets/models && cd assets/models && for f in rally_hatchback_agata rally_pickup_chapadao rally_sedan_candeia; do curl -L -o $f.glb https://raw.githubusercontent.com/kayquer/rally-cars-low-poly-3d-models/main/models/$f.glb; done && cd ../..
 ```
+
+## Hero car: Mint White SUV (CC0)
+- Source: https://mint.gg/free-3d-models/white-suv
+- Licence: CC0 1.0 Universal, commercial use, no credit required.
+  Mint generated the model (AI-generated origin) and applied CC0.
+  Unbranded/generic SUV, no badge in name/page. Trademark note on page:
+  recognizable vehicle as logo could still raise trademark questions.
+- File: white-suv.glb, 19,136 tris, 2.1 MB, 1 mesh, 3 embedded textures,
+  bounds 0.906 x 0.798 x 1.892 m, static wheels (no separate wheel nodes).
+- Also evaluated: rally-raid-suv 19,978 tris, lifted-suv 19,484 tris.
+- In game as assets/models/hero_suv.glb, scale 2.48 (~4.7 m long),
+  rotation.y = PI (front +Z local, verify by screenshot).
+Download:
+```bash
+mkdir -p assets/models && curl -L -o assets/models/hero_suv.glb https://mint.gg/free-3d-models/download/white-suv.glb
+```

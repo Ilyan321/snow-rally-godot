@@ -336,7 +336,7 @@ func _build_village() -> void:
 		add_child(house)
 		var palette := [Color(0.42, 0.30, 0.20), Color(0.55, 0.42, 0.30), Color(0.38, 0.30, 0.24), Color(0.62, 0.52, 0.40), Color(0.34, 0.26, 0.20)]
 		var wall := _mat(palette[i % palette.size()], 0.70)
-		wall.albedo_texture = _noise_texture(0.045, 0.38)
+		wall.albedo_texture = load("res://assets/textures/wood_wall_diff_1k.jpg") if ResourceLoader.exists("res://assets/textures/wood_wall_diff_1k.jpg") else _noise_texture(0.045, 0.38)
 		wall.uv1_scale = Vector3(2.5, 1.6, 1)
 		wall.normal_enabled = true
 		wall.normal_texture = _noise_texture(0.09, 0.5)
@@ -736,14 +736,23 @@ func _build_car() -> VehicleBody3D:
 			var ang := tread * TAU / 14.0
 			var tb := _box(wheel, Vector3(0.38, 0.09, 0.16), Vector3(0, sin(ang) * 0.43, cos(ang) * 0.43), _mat(Color(0.10, 0.11, 0.12), 0.72))
 			tb.rotation.x = -ang
+	var model_path := ""
 	if ResourceLoader.exists("res://assets/models/private_test.glb"):
-		for child in body.get_children():
-			if child is MeshInstance3D:
-				child.visible = false
-		var test_scene: PackedScene = load("res://assets/models/private_test.glb")
-		var test_inst: Node3D = test_scene.instantiate()
-		test_inst.name = "PrivateTestModel"
-		body.add_child(test_inst)
+		model_path = "res://assets/models/private_test.glb"
+	elif ResourceLoader.exists("res://assets/models/hero_suv.glb"):
+		model_path = "res://assets/models/hero_suv.glb"
+	if model_path != "":
+		for node in body.find_children("*", "MeshInstance3D", true, false):
+			node.visible = false
+		var model_scene: PackedScene = load(model_path)
+		var model_inst: Node3D = model_scene.instantiate()
+		model_inst.name = "HeroModel"
+		if model_path.ends_with("hero_suv.glb"):
+			# Mint White SUV bounds 0.906x0.798x1.892, centre origin.
+			model_inst.scale = Vector3.ONE * 2.48
+			model_inst.position = Vector3(0, 0.99, 0)
+			model_inst.rotation.y = PI
+		body.add_child(model_inst)
 	return body
 
 func _physics_process(delta: float) -> void:
@@ -1496,8 +1505,7 @@ func _build_parked_cars() -> void:
 			var inst: Node3D = glb_scene.instantiate()
 			car_node.add_child(inst)
 			_solid(car_node, Vector3(1.9, 1.5, 4.4), Vector3(0, 0.75, 0))
-			_solid(car_node, Vector3(1.9, 1.5, 4.4), Vector3(0, 0.75, 0))
-		_contact_ao(car_node, Vector3(0, 0.05, 0), 2.6, 0.30)
+			_contact_ao(car_node, Vector3(0, 0.05, 0), 2.6, 0.30)
 			continue
 		var paint := _mat(colors[i % colors.size()], 0.32, 0.75)
 		paint.clearcoat_enabled = true
