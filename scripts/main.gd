@@ -507,6 +507,10 @@ func _physics_process(delta: float) -> void:
 			challenge_label.text = "%s %s  Score %.1f  +%d credits" % [active_challenge.get("name", ""), medal, score, reward]
 			save_data["credits"] = int(save_data.get("credits", 2500)) + reward
 			save_data["xp"] = int(save_data.get("xp", 0)) + 180
+			var thresholds := [0, 300, 800, 1500, 2500, 3800, 5400, 7400, 9800, 12800]
+			for li in thresholds.size():
+				if int(save_data["xp"]) >= thresholds[li]:
+					save_data["level"] = li + 1
 			_persist()
 			challenge_time = -2.0
 	if Input.is_key_pressed(KEY_G) and garage_label:

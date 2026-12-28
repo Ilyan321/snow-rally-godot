@@ -1,4 +1,24 @@
-# Snow Rally Godot
+# Snow Rally (Godot)
 
-Godot 4 version. Light editor, runs on 8 GB RAM + integrated graphics.
-Open project.godot in Godot, press Play. WASD/arrows drive, Space handbrake, R reset.
+Open-world snow valley rally. Godot 4.3, Forward+, runs on integrated graphics.
+
+## Run
+Download Godot 4.3 Linux binary, then:
+`~/Godot_v4.3-stable_linux.x86_64 --path ~/snow-rally-godot`
+Press Play / F5.
+
+## Controls
+- WASD / arrows drive, Space handbrake, R reset
+- E start challenge at gold flag
+- M full map, Esc close map
+- G garage panel, B buy Kestrel Hatch R, P paint cycle
+- 1/2/3 quality Balanced/High/Ultra
+
+## Content
+1.2 km valley, village, frozen lake, pine forest, mountain pass, quarry.
+10 challenges, levels, medals, credits/XP save, home/garage, minimap + GPS line.
+12 graphics keywords: procedural noise, normal maps, roughness, SSAO/SSIL,
+HDRI sky + reflection probes, soft shadows, lake reflection, snow SSS,
+particles, volumetric fog, speed FOV, ACES colour grade.
+
+Web version: https://snow-rally.vercel.app
