@@ -467,7 +467,7 @@ func _physics_process(delta: float) -> void:
 	var target := steer_input * (0.35 + 0.65 * clampf(1.0 - speed / 55.0, 0.0, 1.0))
 	steer = move_toward(steer, target, 2.2 * delta)
 	car.steering = steer * 0.55
-	car.engine_force = throttle * 3400.0
+	car.engine_force = throttle * (3400.0 + float(save_data.get("engine_stage", 0)) * 650.0)
 	car.brake = 28.0 if Input.is_key_pressed(KEY_SPACE) else 0.0
 	if Input.is_key_pressed(KEY_E) and challenge_time < 0.0:
 		for def in challenge_defs():
@@ -517,6 +517,22 @@ func _physics_process(delta: float) -> void:
 			challenge_time = -2.0
 	if Input.is_key_pressed(KEY_G) and garage_label:
 		garage_label.text = "GARAGE  %s  Level %d  XP %d  Credits %d\nCars: Alpen G Offroad (owned)\nKestrel Hatch R 18000 Lv2 | Vostok Sedan 26000 Lv3\nPress G near home" % [save_data.get("name", "Ilyan"), int(save_data.get("level", 1)), int(save_data.get("xp", 0)), int(save_data.get("credits", 2500))]
+	if Input.is_key_pressed(KEY_U):
+		var stage := int(save_data.get("engine_stage", 0))
+		var cost := 1200 * (stage + 1)
+		if stage < 3 and int(save_data.get("credits", 0)) >= cost:
+			save_data["credits"] = int(save_data["credits"]) - cost
+			save_data["engine_stage"] = stage + 1
+			_persist()
+			if garage_label:
+				garage_label.text = "Engine stage %d" % (stage + 1)
+	if Input.is_key_pressed(KEY_T):
+		var tyres := ["snow", "ice", "studded", "allterrain"]
+		var idx := (tyres.find(str(save_data.get("tyres", "snow"))) + 1) % tyres.size()
+		save_data["tyres"] = tyres[idx]
+		_persist()
+		if garage_label:
+			garage_label.text = "Tyres: %s" % tyres[idx]
 	if Input.is_key_pressed(KEY_B) and int(save_data.get("credits", 0)) >= 18000 and int(save_data.get("level", 1)) >= 2:
 		save_data["credits"] = int(save_data["credits"]) - 18000
 		save_data["car"] = "Kestrel Hatch R"
