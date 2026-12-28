@@ -89,7 +89,7 @@ func _build_environment() -> void:
 	sun_ref = sun
 	sun.rotation_degrees = Vector3(-38, -35, 0)
 	sun.light_energy = 1.9
-	sun.light_color = Color(1.0, 0.86, 0.70)
+	sun.light_color = Color(1.0, 0.90, 0.78)
 	sun.light_color = Color(1, 0.9, 0.75)
 	sun.shadow_enabled = true
 	sun.shadow_blur = 2.4
@@ -111,7 +111,7 @@ func _build_environment() -> void:
 	var sky := Sky.new()
 	var sky_mat := ProceduralSkyMaterial.new()
 	sky_mat.sky_top_color = Color(0.03, 0.18, 0.48)
-	sky_mat.sky_horizon_color = Color(0.72, 0.80, 0.88)
+	sky_mat.sky_horizon_color = Color(0.58, 0.72, 0.88)
 	sky_mat.sky_energy_multiplier = 0.72
 	sky_mat.sun_angle_max = 18.0
 	sky_mat.sun_curve = 0.08
@@ -570,7 +570,7 @@ func _process(_delta: float) -> void:
 	if not car or not camera:
 		return
 	var speed_ms := car.linear_velocity.length()
-	var desired := car.global_position - car.global_transform.basis.z * (9.2 + clampf(speed_ms * 0.045, 0.0, 2.2)) + Vector3.UP * 3.1
+	var desired := car.global_position - car.global_transform.basis.z * (8.4 + clampf(speed_ms * 0.028, 0.0, 1.4)) + Vector3.UP * 3.1
 	camera.global_position = camera.global_position.lerp(desired, 0.08)
 	camera.fov = lerpf(camera.fov, 62.0 + clampf((speed_ms - 14.0) * 0.32, 0.0, 9.0), 0.045)
 	camera.h_offset = sin(Time.get_ticks_msec() * 0.018) * clampf(speed_ms * 0.00045, 0.0, 0.018)
