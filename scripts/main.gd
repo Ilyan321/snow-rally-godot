@@ -88,7 +88,7 @@ func _build_environment() -> void:
 	var sun := DirectionalLight3D.new()
 	sun_ref = sun
 	sun.rotation_degrees = Vector3(-38, -35, 0)
-	sun.light_energy = 2.6
+	sun.light_energy = 1.9
 	sun.light_color = Color(1.0, 0.86, 0.70)
 	sun.light_color = Color(1, 0.9, 0.75)
 	sun.shadow_enabled = true
@@ -112,7 +112,7 @@ func _build_environment() -> void:
 	var sky_mat := ProceduralSkyMaterial.new()
 	sky_mat.sky_top_color = Color(0.03, 0.18, 0.48)
 	sky_mat.sky_horizon_color = Color(0.72, 0.80, 0.88)
-	sky_mat.sky_energy_multiplier = 1.15
+	sky_mat.sky_energy_multiplier = 0.72
 	sky_mat.sun_angle_max = 18.0
 	sky_mat.sun_curve = 0.08
 	sky_mat.energy_multiplier = 1.1
@@ -125,8 +125,8 @@ func _build_environment() -> void:
 	e.fog_enabled = true
 	e.fog_light_color = Color(0.84, 0.88, 0.89)
 	e.fog_density = 0.00012
-	e.tonemap_exposure = 1.0
-	e.ambient_light_energy = 0.6
+	e.tonemap_exposure = 0.62
+	e.ambient_light_energy = 0.42
 	e.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	e.adjustment_enabled = true
 	e.adjustment_brightness = 0.98
