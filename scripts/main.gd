@@ -517,7 +517,7 @@ func _physics_process(delta: float) -> void:
 			challenge_time = -2.0
 	if Input.is_key_pressed(KEY_G) and garage_label:
 		garage_label.text = "GARAGE  %s  Level %d  XP %d  Credits %d\nCars: Alpen G Offroad (owned)\nKestrel Hatch R 18000 Lv2 | Vostok Sedan 26000 Lv3\nPress G near home" % [save_data.get("name", "Ilyan"), int(save_data.get("level", 1)), int(save_data.get("xp", 0)), int(save_data.get("credits", 2500))]
-	if Input.is_key_pressed(KEY_U):
+	if key_tapped(KEY_U):
 		var stage := int(save_data.get("engine_stage", 0))
 		var cost := 1200 * (stage + 1)
 		if stage < 3 and int(save_data.get("credits", 0)) >= cost:
@@ -526,14 +526,14 @@ func _physics_process(delta: float) -> void:
 			_persist()
 			if garage_label:
 				garage_label.text = "Engine stage %d" % (stage + 1)
-	if Input.is_key_pressed(KEY_T):
+	if key_tapped(KEY_T):
 		var tyres := ["snow", "ice", "studded", "allterrain"]
 		var idx := (tyres.find(str(save_data.get("tyres", "snow"))) + 1) % tyres.size()
 		save_data["tyres"] = tyres[idx]
 		_persist()
 		if garage_label:
 			garage_label.text = "Tyres: %s" % tyres[idx]
-	if Input.is_key_pressed(KEY_B) and int(save_data.get("credits", 0)) >= 18000 and int(save_data.get("level", 1)) >= 2:
+	if key_tapped(KEY_B) and int(save_data.get("credits", 0)) >= 18000 and int(save_data.get("level", 1)) >= 2:
 		save_data["credits"] = int(save_data["credits"]) - 18000
 		save_data["car"] = "Kestrel Hatch R"
 		_persist()
@@ -566,13 +566,13 @@ func _process(_delta: float) -> void:
 			_persist()
 			if challenge_label:
 				challenge_label.text = "Golden flag +500 credits"
-	if Input.is_key_pressed(KEY_N) and sun_ref:
+	if key_tapped(KEY_N) and sun_ref:
 		time_index = (time_index + 1) % 3
 		var energies := [1.55, 0.85, 0.18]
 		var angles := [-38.0, -14.0, -52.0]
 		sun_ref.light_energy = energies[time_index]
 		sun_ref.rotation_degrees.x = angles[time_index]
-	if Input.is_key_pressed(KEY_P):
+	if key_tapped(KEY_P):
 		paint_index = (paint_index + 1) % paint_colors.size()
 		save_data["paint"] = paint_index
 		_persist()
@@ -584,7 +584,7 @@ func _process(_delta: float) -> void:
 		get_viewport().scaling_3d_scale = 0.9
 	if Input.is_key_pressed(KEY_3):
 		get_viewport().scaling_3d_scale = 1.0
-	if Input.is_key_pressed(KEY_M):
+	if key_tapped(KEY_M):
 		map_open = true
 	if Input.is_key_pressed(KEY_ESCAPE):
 		map_open = false
@@ -606,6 +606,7 @@ var paint_index := 0
 var collectibles: Array = []
 var sun_ref: DirectionalLight3D
 var time_index := 0
+var key_was_down := {}
 var paint_colors := [Color(0.92,0.91,0.88), Color(0.62,0.16,0.14), Color(0.14,0.28,0.42), Color(0.16,0.34,0.26), Color(0.85,0.62,0.20), Color(0.12,0.12,0.13)]
 var challenge_label: Label
 var challenge_time := -1.0
@@ -995,3 +996,10 @@ func _build_collectibles() -> void:
 		_box(flag, Vector3(0.14, 4.4, 0.14), Vector3(0, -0.4, 0), gold)
 		_box(flag, Vector3(1.5, 0.85, 0.07), Vector3(0.75, 1.55, 0), gold)
 		collectibles.append({"pos": pos, "node": flag, "taken": false})
+
+
+func key_tapped(code: Key) -> bool:
+	var down := Input.is_key_pressed(code)
+	var was: bool = key_was_down.get(code, false)
+	key_was_down[code] = down
+	return down and not was
