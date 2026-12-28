@@ -802,9 +802,9 @@ func _build_home() -> void:
 	roof_mi.mesh = prism
 	roof_mi.position = Vector3(0, 7.7, 0)
 	var roof_mat := _mat(Color(0.30, 0.23, 0.18), 0.95)
-		roof_mat.albedo_texture = _noise_texture(0.08, 0.42)
-		roof_mat.uv1_scale = Vector3(3, 2, 1)
-		roof_mi.material_override = roof_mat
+	roof_mat.albedo_texture = _noise_texture(0.08, 0.42)
+	roof_mat.uv1_scale = Vector3(3, 2, 1)
+	roof_mi.material_override = roof_mat
 	home.add_child(roof_mi)
 	# Attached garage with roller door facing road.
 	_box(home, Vector3(7, 4.2, 8), Vector3(-8.5, 2.1, 0), _mat(Color(0.42, 0.36, 0.30), 0.9))
