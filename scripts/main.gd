@@ -13,6 +13,7 @@ func _ready() -> void:
 	_build_forest()
 	_build_roads()
 	_build_props()
+	_build_landmarks()
 	_contact_ao(self, Vector3(82, 0.05, 232), 9.0, 0.28)
 	_build_lamps()
 	_build_snow()
@@ -352,6 +353,24 @@ func _build_car() -> VehicleBody3D:
 			_box(body, Vector3(0.07, 0.95, 0.14), Vector3(sx * 0.97, 1.45, pz), paint)
 		_box(body, Vector3(0.09, 0.09, 2.8), Vector3(sx * 0.78, 2.12, -0.62), black)
 		_box(body, Vector3(0.3, 0.09, 2.5), Vector3(sx * 1.08, 0.08, -0.1), black)
+	# Hood slope, door seams, handles, arches, interior.
+	var hood := _box(body, Vector3(1.96, 0.16, 1.35), Vector3(0, 1.08, 1.78), paint)
+	hood.rotation.x = -0.10
+	for sx in [-1.0, 1.0]:
+		for dz in [0.72, -0.42, -1.55]:
+			_box(body, Vector3(0.03, 1.02, 0.045), Vector3(sx * 1.02, 0.58, dz), black)
+		for hz in [0.45, -0.72]:
+			_box(body, Vector3(0.05, 0.07, 0.34), Vector3(sx * 1.04, 0.92, hz), black)
+		for wz in [1.55, -1.55]:
+			_box(body, Vector3(0.14, 0.22, 1.18), Vector3(sx * 1.03, 0.52, wz), black)
+		_box(body, Vector3(0.06, 0.10, 4.55), Vector3(sx * 1.02, 0.30, 0), black)
+	var seat_mat := _mat(Color(0.16, 0.13, 0.11), 0.95)
+	for sx in [-0.48, 0.48]:
+		_box(body, Vector3(0.62, 0.78, 0.22), Vector3(sx, 1.28, -0.15), seat_mat)
+		_box(body, Vector3(0.34, 0.26, 0.16), Vector3(sx, 1.78, -0.22), seat_mat)
+	_box(body, Vector3(1.65, 0.34, 0.42), Vector3(0, 1.18, 0.72), seat_mat)
+	for gx in [-0.55, -0.18, 0.18, 0.55]:
+		_box(body, Vector3(0.09, 0.52, 0.06), Vector3(gx, 0.75, 2.44), _mat(Color(0.72, 0.74, 0.76), 0.35, 0.7))
 	var col := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
 	shape.size = Vector3(2.02, 1.6, 4.72)
@@ -515,6 +534,45 @@ func _contact_ao(parent: Node3D, pos: Vector3, radius: float, opacity: float = 0
 	disc.material_override = m
 	disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(disc)
+
+func _build_landmarks() -> void:
+	var stone := _mat(Color(0.72, 0.68, 0.60), 0.95)
+	var church := Node3D.new()
+	church.position = Vector3(-52, 0, -38)
+	add_child(church)
+	_box(church, Vector3(12, 8, 20), Vector3(0, 4, 0), stone)
+	_box(church, Vector3(5, 17, 5), Vector3(0, 8.5, 11), stone)
+	var spire := MeshInstance3D.new()
+	var cone := CylinderMesh.new()
+	cone.top_radius = 0.08
+	cone.bottom_radius = 3.4
+	cone.height = 8.0
+	cone.radial_segments = 4
+	spire.mesh = cone
+	spire.position = Vector3(0, 21, 11)
+	spire.rotation.y = PI / 4
+	spire.material_override = _mat(Color(0.20, 0.26, 0.30), 0.85)
+	church.add_child(spire)
+	var win := _mat(Color(1, 0.80, 0.48), 0.4)
+	win.emission_enabled = true
+	win.emission = Color(1, 0.62, 0.24)
+	win.emission_energy_multiplier = 1.7
+	for wz in [-6.0, 0.0, 6.0]:
+		_box(church, Vector3(0.12, 3.4, 1.3), Vector3(6.05, 4.4, wz), win)
+		_box(church, Vector3(0.12, 3.4, 1.3), Vector3(-6.05, 4.4, wz), win)
+	# Village sign, readable both sides.
+	for rot in [0.0, PI]:
+		var sign := Label3D.new()
+		sign.text = "VILLAGE"
+		sign.font_size = 128
+		sign.modulate = Color(0.16, 0.14, 0.12)
+		sign.outline_size = 10
+		sign.outline_modulate = Color(0.94, 0.92, 0.86)
+		sign.position = Vector3(31, 3.1, 178)
+		sign.rotation.y = rot
+		add_child(sign)
+	_box(self, Vector3(0.18, 3.2, 0.18), Vector3(28.6, 1.6, 178), _mat(Color(0.30, 0.21, 0.14), 0.92))
+	_box(self, Vector3(0.18, 3.2, 0.18), Vector3(33.4, 1.6, 178), _mat(Color(0.30, 0.21, 0.14), 0.92))
 
 func _build_roads() -> void:
 	var road_mat := _mat(Color(0.68, 0.72, 0.76), 0.42, 0.08)
