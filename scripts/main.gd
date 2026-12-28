@@ -28,7 +28,7 @@ func _ready() -> void:
 	car = _build_car()
 	make_particles(car, Vector3(-0.85, 0.25, -2.1), 110, 0.65, Color(0.94, 0.95, 0.96, 0.20), 0.07, 2.6, -4.5)
 	make_particles(car, Vector3(0.85, 0.25, -2.1), 110, 0.65, Color(0.94, 0.95, 0.96, 0.20), 0.07, 2.6, -4.5)
-	make_particles(car, Vector3(-0.62, 0.32, -2.62), 90, 1.15, Color(0.88, 0.90, 0.92, 0.30), 0.20, 1.15, 0.55)
+	make_particles(car, Vector3(-0.62, 0.32, -2.62), 90, 1.15, Color(0.88, 0.90, 0.92, 0.16), 0.11, 1.15, 0.55)
 	engine_player = AudioStreamPlayer.new()
 	var wav := AudioStreamWAV.new()
 	wav.format = AudioStreamWAV.FORMAT_8_BITS
@@ -94,7 +94,8 @@ func _build_environment() -> void:
 	e.background_mode = Environment.BG_SKY
 	var sky := Sky.new()
 	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.05, 0.22, 0.52)
+	sky_mat.sky_top_color = Color(0.03, 0.18, 0.48)
+	sky_mat.sky_horizon_color = Color(0.72, 0.80, 0.88)
 	sky_mat.sky_energy_multiplier = 1.15
 	sky_mat.sun_angle_max = 18.0
 	sky_mat.sun_curve = 0.08
@@ -648,8 +649,8 @@ func _build_roads() -> void:
 	_box(self, Vector3(1.1, 0.09, 420), Vector3(41.8, 0.07, 0), line_mat)
 	var bank_mat := _mat(Color(0.88, 0.90, 0.92), 0.95)
 	for i in range(-200, 221, 18):
-		_box(self, Vector3(1.6, 0.75, 15), Vector3(33.6, 0.32, i), bank_mat)
-		_box(self, Vector3(1.6, 0.75, 15), Vector3(46.4, 0.32, i), bank_mat)
+		_box(self, Vector3(1.15, 0.42, 15), Vector3(34.2, 0.18, i), bank_mat)
+		_box(self, Vector3(1.15, 0.42, 15), Vector3(45.8, 0.18, i), bank_mat)
 	# Frozen lake ice disc.
 	var ice := MeshInstance3D.new()
 	var ice_mesh := CylinderMesh.new()
@@ -775,7 +776,7 @@ func _build_challenges() -> void:
 	var starts := [Vector3(40, 0, 120), Vector3(390, 0, 60), Vector3(-210, 0, 60), Vector3(-370, 0, 60), Vector3(430, 0, 220), Vector3(-330, 0, -250), Vector3(0, 0, -330), Vector3(120, 0, -430), Vector3(-390, 0, -360), Vector3(40, 0, 430)]
 	for pos in starts:
 		_box(self, Vector3(0.22, 7.0, 0.22), pos + Vector3(0, 3.5, 0), gold)
-		_box(self, Vector3(2.6, 1.1, 0.08), pos + Vector3(1.3, 6.3, 0), gold)
+		_box(self, Vector3(1.7, 0.72, 0.08), pos + Vector3(0.85, 6.3, 0), gold)
 	checkpoints = [Vector3(40, 0, 40), Vector3(40, 0, -60), Vector3(-60, 0, -60), Vector3(-60, 0, 60), Vector3(40, 0, 120)]
 
 
