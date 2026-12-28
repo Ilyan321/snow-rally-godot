@@ -10,12 +10,15 @@ Press Play / F5.
 ## Controls
 - WASD / arrows drive, Space handbrake, R reset
 - E start challenge at gold flag
-- M full map, Esc close map
+- M full map (labels, home/challenge/viewpoint icons), Esc close map
+- N jump time: morning -> noon -> dusk -> night (auto cycle ~6 min, HUD clock)
+- Home/garage: east of spawn, gold beacon + HOME sign, driveway from main road at z=232, G near home
 - G garage panel, B buy Kestrel Hatch R, P paint cycle
 - 1/2/3 quality Balanced/High/Ultra
 
 ## Content
-1.2 km valley, village, frozen lake, pine forest, mountain pass, quarry.
+1.2 km playable valley + MultiMesh backdrop forest/mountain ring to ~1.2 km radius,
+village roadside chalets, frozen lake, pine forest, mountain pass, quarry, zone signs.
 10 challenges, levels, medals, credits/XP save, home/garage, minimap + GPS line.
 12 graphics keywords: procedural noise, normal maps, roughness, SSAO/SSIL,
 HDRI sky + reflection probes, soft shadows, lake reflection, snow SSS,

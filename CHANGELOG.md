@@ -27,3 +27,16 @@ smoke run --quit-after exit 0 (dummy renderer warnings only, no script errors).
 - Blender model script tools/blender_make_suv.py -> assets/models/alpen_g.glb.
 - Default quality Balanced (0.75 scale, SDFGI/SSIL/SSAO/volumetric off,
   MSAA off, shadow 2048). Keys 1/2/3 toggle all effects. FPS counter HUD.
+
+## Surroundings upgrade (2026-12-28 night)
+- Home/garage discoverable: driveway through fence gap, west roller door,
+  HOME/name sign, gold beacon, porch/driveway lights, yard fence/pines/props,
+  collision, HUD home prompt + distance.
+- Time system: auto day/noon/dusk/night/dawn ~6 min cycle, sun/sky/fog/
+  ambient/exposure keyframes, lamps+headlights brighten at night, HUD clock,
+  N jumps morning/noon/dusk/night.
+- Minimap redesign: zones, ring+village+lake+forest+pass+quarry+south roads,
+  home house icon, gold challenge flags, viewpoint diamonds, heading arrow,
+  north badge, full-map M labels. No cross/circles.
+- Map feels bigger: MultiMesh backdrop forest ring (650) + mountain ring (40,
+  3 draw calls, shadows off), roadside chalets, zone signs with collision.

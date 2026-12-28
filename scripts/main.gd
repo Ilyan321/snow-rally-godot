@@ -18,6 +18,8 @@ func _ready() -> void:
 	_build_landmarks()
 	_build_village_pines()
 	_build_mountains()
+	_build_backdrop()
+	_build_zone_signs()
 	_build_parked_cars()
 	_build_collectibles()
 	beacon = MeshInstance3D.new()
@@ -127,11 +129,13 @@ func _build_environment() -> void:
 	sky_mat.energy_multiplier = 1.1
 	sky_mat.ground_bottom_color = Color(0.38, 0.48, 0.62)
 	sky_mat.ground_horizon_color = Color(0.78, 0.84, 0.92)
+	sky_mat_ref = sky_mat
 	sky.sky_material = sky_mat
 	if ResourceLoader.exists("res://assets/hdri/passendorf_snow_1k.exr"):
 		var pano := PanoramaSkyMaterial.new()
 		pano.panorama = load("res://assets/hdri/passendorf_snow_1k.exr")
 		pano.energy_multiplier = 1.15
+		pano_ref = pano
 		sky.sky_material = pano
 	e.sky = sky
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
@@ -593,6 +597,7 @@ func _build_car() -> VehicleBody3D:
 		spot.spot_angle = 24.0
 		spot.light_volumetric_fog_energy = 1.6
 		body.add_child(spot)
+		headlights.append(spot)
 	for sx in [-1.0, 1.0]:
 		_box(body, Vector3(0.16, 0.34, 0.24), Vector3(sx * 1.18, 1.35, 0.82), paint)
 		for pz in [0.78, -0.18, -1.18, -2.05]:
@@ -902,12 +907,16 @@ func _process(delta: float) -> void:
 			_persist()
 			if challenge_label:
 				challenge_label.text = "Golden flag +500 credits"
-	if key_tapped(KEY_N) and sun_ref:
-		time_index = (time_index + 1) % 3
-		var energies := [2.35, 1.05, 0.22]
-		var angles := [-38.0, -14.0, -52.0]
-		sun_ref.light_energy = energies[time_index]
-		sun_ref.rotation_degrees.x = angles[time_index]
+	if key_tapped(KEY_N):
+		var jumps := [7.0, 13.0, 18.6, 22.0]
+		var hour_now := day_time * 24.0
+		var next_hour := 7.0
+		for jh in jumps:
+			if jh > hour_now + 0.2:
+				next_hour = jh
+				break
+		day_time = next_hour / 24.0
+	_update_time_of_day(delta)
 	if key_tapped(KEY_P):
 		paint_index = (paint_index + 1) % paint_colors.size()
 		save_data["paint"] = paint_index
@@ -935,8 +944,17 @@ func _process(delta: float) -> void:
 		minimap.car_pos = car.global_position
 		minimap.car_heading = car.rotation.y
 		minimap.markers = checkpoints
-		minimap.size = Vector2(620, 620) if map_open else Vector2(170, 170)
+		minimap.size = Vector2(620, 620) if map_open else Vector2(190, 190)
+		minimap.full_map = map_open
 		minimap.queue_redraw()
+	if prompt_label:
+		var home_dist := Vector2(car.global_position.x, car.global_position.z).distance_to(Vector2(82, 232))
+		if home_dist < 42.0:
+			prompt_label.text = "HOME  -  G garage   N time of day   M map"
+		elif home_dist < 120.0:
+			prompt_label.text = "Home %dm east - follow gold beacon" % int(home_dist)
+		else:
+			prompt_label.text = ""
 
 
 var speed_label: Label
@@ -953,6 +971,14 @@ var quality_level := 0
 var fps_label: Label
 var speed_blur: ColorRect
 var time_index := 0
+var day_time := 0.36
+var clock_label: Label
+var prompt_label: Label
+var sky_mat_ref: ProceduralSkyMaterial
+var pano_ref: PanoramaSkyMaterial
+var lamp_lights: Array = []
+var headlights: Array = []
+var home_beacon: MeshInstance3D
 var key_was_down := {}
 var paint_colors := [Color(0.92,0.91,0.88), Color(0.62,0.16,0.14), Color(0.14,0.28,0.42), Color(0.16,0.34,0.26), Color(0.85,0.62,0.20), Color(0.12,0.12,0.13)]
 var challenge_label: Label
@@ -968,13 +994,16 @@ func _build_props() -> void:
 	var rock := _mat(Color(0.42, 0.45, 0.48), 0.82)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 99
-	for i in range(-190, 211, 14):
+	for i in range(-190, 281, 14):
 		_box(self, Vector3(0.14, 1.0, 0.14), Vector3(28.0, 0.5, i), fence)
-		_box(self, Vector3(0.14, 1.0, 0.14), Vector3(52.0, 0.5, i), fence)
-	_box(self, Vector3(0.1, 0.14, 400), Vector3(28.0, 0.85, 10), fence)
-	_box(self, Vector3(0.1, 0.14, 400), Vector3(52.0, 0.85, 10), fence)
-	_solid(self, Vector3(0.22, 1.05, 400), Vector3(28.0, 0.52, 10))
-	_solid(self, Vector3(0.22, 1.05, 400), Vector3(52.0, 0.52, 10))
+		if i < 218 or i > 246:
+			_box(self, Vector3(0.14, 1.0, 0.14), Vector3(52.0, 0.5, i), fence)
+	_box(self, Vector3(0.1, 0.14, 470), Vector3(28.0, 0.85, 45), fence)
+	_box(self, Vector3(0.1, 0.14, 414), Vector3(52.0, 0.85, 17), fence)
+	_box(self, Vector3(0.1, 0.14, 40), Vector3(52.0, 0.85, 260), fence)
+	_solid(self, Vector3(0.22, 1.05, 470), Vector3(28.0, 0.52, 45))
+	_solid(self, Vector3(0.22, 1.05, 414), Vector3(52.0, 0.52, 17))
+	_solid(self, Vector3(0.22, 1.05, 40), Vector3(52.0, 0.52, 260))
 	var crate_mat := _mat(Color(0.45, 0.33, 0.20), 0.72)
 	crate_mat.albedo_texture = _noise_texture(0.10, 0.4)
 	var barrel_mat := _mat(Color(0.30, 0.38, 0.44), 0.55, 0.65)
@@ -1186,6 +1215,7 @@ func _build_lamps() -> void:
 			light.omni_range = 16.0
 			light.light_volumetric_fog_energy = 0.9
 			lamp.add_child(light)
+			lamp_lights.append(light)
 
 func _build_snow() -> void:
 	var particles := GPUParticles3D.new()
@@ -1267,7 +1297,7 @@ func _build_hud() -> void:
 	garage_label.add_theme_color_override("font_shadow_color", Color(0.05, 0.06, 0.08, 0.9))
 	garage_label.add_theme_constant_override("shadow_offset_x", 2)
 	garage_label.add_theme_constant_override("shadow_offset_y", 2)
-	garage_label.position = Vector2(24, 240)
+	garage_label.position = Vector2(24, 256)
 	layer.add_child(garage_label)
 	var title := Label.new()
 	title.text = "SNOW RALLY"
@@ -1278,6 +1308,25 @@ func _build_hud() -> void:
 	title.add_theme_constant_override("shadow_offset_y", 2)
 	title.position = Vector2(24, 18)
 	layer.add_child(title)
+	clock_label = Label.new()
+	clock_label.text = "08:38  Morning"
+	clock_label.add_theme_font_size_override("font_size", 19)
+	clock_label.add_theme_color_override("font_color", Color(0.96,0.94,0.89))
+	clock_label.add_theme_color_override("font_shadow_color", Color(0.05,0.06,0.08,0.9))
+	clock_label.add_theme_constant_override("shadow_offset_x", 2)
+	clock_label.add_theme_constant_override("shadow_offset_y", 2)
+	clock_label.position = Vector2(24, 226)
+	layer.add_child(clock_label)
+	prompt_label = Label.new()
+	prompt_label.text = ""
+	prompt_label.add_theme_font_size_override("font_size", 21)
+	prompt_label.add_theme_color_override("font_color", Color(0.96,0.94,0.89))
+	prompt_label.add_theme_color_override("font_shadow_color", Color(0.05,0.06,0.08,0.9))
+	prompt_label.add_theme_constant_override("shadow_offset_x", 2)
+	prompt_label.add_theme_constant_override("shadow_offset_y", 2)
+	prompt_label.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	prompt_label.position = Vector2(-220, -64)
+	layer.add_child(prompt_label)
 
 
 func _build_challenges() -> void:
@@ -1303,34 +1352,307 @@ func _persist() -> void:
 	if f:
 		f.store_string(JSON.stringify(save_data))
 
+func _lerp_keys(hour: float, hours: Array, values: Array) -> float:
+	for i in range(hours.size() - 1):
+		if hour <= hours[i + 1]:
+			var t := clampf((hour - hours[i]) / maxf(hours[i + 1] - hours[i], 0.001), 0.0, 1.0)
+			return lerpf(float(values[i]), float(values[i + 1]), t)
+	return float(values[values.size() - 1])
+
+func _lerp_color_keys(hour: float, hours: Array, values: Array) -> Color:
+	for i in range(hours.size() - 1):
+		if hour <= hours[i + 1]:
+			var t := clampf((hour - hours[i]) / maxf(hours[i + 1] - hours[i], 0.001), 0.0, 1.0)
+			return (values[i] as Color).lerp(values[i + 1], t)
+	return values[values.size() - 1]
+
+func _update_time_of_day(delta: float) -> void:
+	day_time = fmod(day_time + delta / 360.0, 1.0)
+	var hour := day_time * 24.0
+	var hours := [0.0, 5.0, 7.0, 10.0, 13.0, 16.5, 18.6, 20.0, 22.0, 24.0]
+	if sun_ref:
+		sun_ref.light_energy = _lerp_keys(hour, hours, [0.14,0.14,1.5,2.35,2.7,2.2,0.95,0.20,0.14,0.14])
+		sun_ref.rotation_degrees.x = _lerp_keys(hour, hours, [-55.0,-50.0,-26.0,-42.0,-58.0,-40.0,-15.0,-42.0,-55.0,-55.0])
+		sun_ref.rotation_degrees.y = _lerp_keys(hour, hours, [-115.0,-95.0,-68.0,-40.0,-5.0,34.0,68.0,95.0,115.0,125.0])
+		sun_ref.light_color = _lerp_color_keys(hour, hours, [Color(0.55,0.65,0.9),Color(0.55,0.65,0.9),Color(1,0.72,0.45),Color(1,0.88,0.72),Color(1,0.95,0.86),Color(1,0.86,0.66),Color(1,0.55,0.32),Color(0.6,0.68,0.92),Color(0.55,0.65,0.9),Color(0.55,0.65,0.9)])
+		sun_ref.shadow_opacity = clampf(0.35 + sun_ref.light_energy * 0.22, 0.35, 0.86)
+	var night := clampf(1.0 - (sun_ref.light_energy if sun_ref else 2.0) / 1.6, 0.0, 1.0)
+	if env_ref:
+		env_ref.ambient_light_energy = _lerp_keys(hour, hours, [0.24,0.24,0.46,0.55,0.60,0.52,0.40,0.26,0.24,0.24])
+		env_ref.tonemap_exposure = _lerp_keys(hour, hours, [0.88,0.88,0.77,0.74,0.72,0.74,0.81,0.88,0.88,0.88])
+		env_ref.fog_light_color = _lerp_color_keys(hour, hours, [Color(0.10,0.14,0.24),Color(0.10,0.14,0.24),Color(0.85,0.68,0.55),Color(0.62,0.76,0.92),Color(0.66,0.80,0.95),Color(0.70,0.74,0.88),Color(0.88,0.55,0.38),Color(0.16,0.20,0.34),Color(0.10,0.14,0.24),Color(0.10,0.14,0.24)])
+		env_ref.fog_density = 0.00012 + night * 0.00010
+	if sky_mat_ref:
+		sky_mat_ref.sky_top_color = _lerp_color_keys(hour, hours, [Color(0.01,0.03,0.10),Color(0.01,0.03,0.10),Color(0.16,0.34,0.66),Color(0.02,0.22,0.62),Color(0.03,0.28,0.70),Color(0.05,0.24,0.60),Color(0.20,0.22,0.48),Color(0.02,0.05,0.16),Color(0.01,0.03,0.10),Color(0.01,0.03,0.10)])
+		sky_mat_ref.sky_horizon_color = _lerp_color_keys(hour, hours, [Color(0.08,0.11,0.20),Color(0.08,0.11,0.20),Color(0.98,0.72,0.48),Color(0.45,0.68,0.92),Color(0.55,0.76,0.95),Color(0.62,0.72,0.90),Color(0.98,0.52,0.30),Color(0.18,0.22,0.38),Color(0.08,0.11,0.20),Color(0.08,0.11,0.20)])
+		sky_mat_ref.sky_energy_multiplier = lerpf(1.25, 0.32, night)
+	if pano_ref:
+		pano_ref.energy_multiplier = lerpf(1.15, 0.28, night)
+	for lamp in lamp_lights:
+		(lamp as OmniLight3D).light_energy = 0.12 + night * 1.6
+	for spot in headlights:
+		(spot as SpotLight3D).light_energy = 0.65 + night * 2.4
+	if home_beacon:
+		home_beacon.visible = true
+	if clock_label:
+		var hh := int(hour)
+		var mm := int((hour - hh) * 60.0)
+		var phase := "Night"
+		if hour >= 6.0 and hour < 10.0: phase = "Morning"
+		elif hour >= 10.0 and hour < 15.0: phase = "Noon"
+		elif hour >= 15.0 and hour < 18.0: phase = "Afternoon"
+		elif hour >= 18.0 and hour < 20.0: phase = "Dusk"
+		clock_label.text = "%02d:%02d  %s  (N)" % [hh, mm, phase]
+
+func _build_backdrop() -> void:
+	# Far forest ring + mountain ring via MultiMesh: map feels bigger, 3 draw calls.
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 2026
+	var cone := CylinderMesh.new()
+	cone.top_radius = 0.05
+	cone.bottom_radius = 3.2
+	cone.height = 15.0
+	cone.radial_segments = 8
+	cone.material = _mat(Color(0.06, 0.18, 0.12), 0.9)
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = cone
+	mm.instance_count = 650
+	for i in 650:
+		var a := rng.randf() * TAU
+		var r := rng.randf_range(660.0, 1020.0)
+		var sc := rng.randf_range(0.9, 2.1)
+		var basis := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(sc, sc * rng.randf_range(0.9, 1.5), sc))
+		mm.set_instance_transform(i, Transform3D(basis, Vector3(cos(a) * r, 6.0 * sc, sin(a) * r)))
+		mm.set_instance_color(i, Color(0.8, 0.95, 0.85).lerp(Color(0.45, 0.65, 0.55), rng.randf()))
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mmi)
+	var peak := CylinderMesh.new()
+	peak.top_radius = 0.5
+	peak.bottom_radius = 95.0
+	peak.height = 240.0
+	peak.radial_segments = 7
+	peak.material = _mat(Color(0.42, 0.50, 0.62), 0.85)
+	var cap := CylinderMesh.new()
+	cap.top_radius = 0.4
+	cap.bottom_radius = 34.0
+	cap.height = 88.0
+	cap.radial_segments = 7
+	cap.material = _mat(Color(0.88, 0.91, 0.96), 0.72)
+	for pair in [[peak, 0.0], [cap, 76.0]]:
+		var pmm := MultiMesh.new()
+		pmm.transform_format = MultiMesh.TRANSFORM_3D
+		pmm.mesh = pair[0]
+		pmm.instance_count = 40
+		for i in 40:
+			var a := TAU * float(i) / 40.0 + rng.randf_range(-0.05, 0.05)
+			var r := rng.randf_range(880.0, 1180.0)
+			var sc := rng.randf_range(0.75, 1.55)
+			var basis := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(sc, sc, sc))
+			pmm.set_instance_transform(i, Transform3D(basis, Vector3(cos(a) * r, (105.0 + pair[1]) * sc, sin(a) * r)))
+		var pmmi := MultiMeshInstance3D.new()
+		pmmi.multimesh = pmm
+		pmmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(pmmi)
+	# Roadside chalets: density along main street, skip spawn/home sightline.
+	var palette := [Color(0.42,0.30,0.20), Color(0.55,0.42,0.30), Color(0.38,0.30,0.24), Color(0.62,0.52,0.40)]
+	var win := _mat(Color(1, 0.79, 0.47), 0.4)
+	win.emission_enabled = true
+	win.emission = Color(1, 0.62, 0.24)
+	win.emission_energy_multiplier = 1.7
+	var idx := 0
+	for z in range(-190, 391, 46):
+		if z > 180 and z < 285:
+			continue
+		var side := -1.0 if idx % 2 == 0 else 1.0
+		idx += 1
+		var house := Node3D.new()
+		house.position = Vector3(40.0 + side * 21.0, 0, float(z))
+		house.rotation.y = -side * PI / 2.0
+		add_child(house)
+		var wall := _mat(palette[idx % palette.size()], 0.72)
+		var wood_tex := _tex("res://assets/textures/wood_wall_diff_1k.jpg")
+		if wood_tex:
+			wall.albedo_texture = wood_tex
+			wall.albedo_color = Color(0.95, 0.92, 0.88)
+		else:
+			wall.albedo_texture = _noise_texture(0.045, 0.38)
+		_box(house, Vector3(8.6, 1.0, 10.6), Vector3(0, 0.5, 0), _mat(Color(0.50,0.48,0.45), 0.82))
+		_box(house, Vector3(8.2, 5.4, 10.2), Vector3(0, 3.2, 0), wall)
+		var roof_mi := MeshInstance3D.new()
+		var prism := PrismMesh.new()
+		prism.size = Vector3(9.4, 3.0, 11.4)
+		roof_mi.mesh = prism
+		roof_mi.position = Vector3(0, 7.3, 0)
+		roof_mi.material_override = _mat(Color(0.30,0.23,0.18), 0.9)
+		house.add_child(roof_mi)
+		_box(house, Vector3(9.6, 0.32, 11.6), Vector3(0, 6.05, 0), _mat(Color(0.88,0.91,0.96), 0.72))
+		_box(house, Vector3(0.85, 2.0, 0.85), Vector3(2.4, 8.3, -2.4), _mat(Color(0.52,0.46,0.42), 0.85))
+		for wx in [-2.6, 0.0, 2.6]:
+			_box(house, Vector3(1.05, 1.25, 0.1), Vector3(wx, 3.6, 5.16), win)
+		_box(house, Vector3(1.25, 2.4, 0.12), Vector3(0, 1.45, 5.16), _mat(Color(0.18,0.12,0.08), 0.75))
+		_solid(house, Vector3(8.4, 5.8, 10.4), Vector3(0, 2.9, 0))
+		_contact_ao(house, Vector3(0, 0.06, 0), 7.0, 0.28)
+
+func _build_zone_signs() -> void:
+	var signs := [["VILLAGE", Vector3(48, 0, 176)], ["HOME ->", Vector3(48, 0, 224)], ["FROZEN LAKE", Vector3(-196, 0, 44)], ["PINE FOREST", Vector3(250, 0, 44)], ["QUARRY", Vector3(-300, 0, -220)], ["MOUNTAIN PASS", Vector3(52, 0, -300)], ["SOUTH SHORE", Vector3(52, 0, 408)]]
+	var post := _mat(Color(0.30, 0.21, 0.14), 0.75)
+	var board := _mat(Color(0.16, 0.18, 0.20), 0.7)
+	for item in signs:
+		var pos: Vector3 = item[1]
+		_box(self, Vector3(0.22, 3.4, 0.22), pos + Vector3(0, 1.7, 0), post)
+		_box(self, Vector3(4.6, 1.15, 0.14), pos + Vector3(0, 3.15, 0), board)
+		_solid_cyl(self, 0.3, 3.4, pos + Vector3(0, 1.7, 0))
+		for flip in [0.0, PI]:
+			var label := Label3D.new()
+			label.text = item[0]
+			label.font_size = 72
+			label.modulate = Color(0.96, 0.94, 0.89)
+			label.outline_size = 8
+			label.outline_modulate = Color(0.05, 0.06, 0.08)
+			label.position = pos + Vector3(0, 3.15, 0.10 if flip == 0.0 else -0.10)
+			label.rotation.y = flip
+			add_child(label)
+
 func _build_home() -> void:
 	var home := Node3D.new()
 	home.position = Vector3(82, 0, 232)
 	add_child(home)
-	var wood := _mat(Color(0.36, 0.25, 0.17), 0.70)
-	_box(home, Vector3(11, 6, 10), Vector3(0, 3, 0), wood)
+	var wood := _mat(Color(0.42, 0.30, 0.20), 0.70)
+	var wood_tex := _tex("res://assets/textures/wood_wall_diff_1k.jpg")
+	if wood_tex:
+		wood.albedo_texture = wood_tex
+		wood.albedo_color = Color(0.96, 0.93, 0.89)
+	else:
+		wood.albedo_texture = _noise_texture(0.045, 0.38)
+	wood.uv1_scale = Vector3(2.5, 1.6, 1)
+	var stone := _mat(Color(0.52, 0.50, 0.47), 0.82)
+	var snow_mat := _mat(Color(0.88, 0.91, 0.96), 0.72)
+	var win := _mat(Color(1, 0.79, 0.47), 0.4)
+	win.emission_enabled = true
+	win.emission = Color(1, 0.62, 0.24)
+	win.emission_energy_multiplier = 2.0
+	# Driveway from main road (x=40) through fence gap to garage west door.
+	var drive_mat := _mat(Color(0.50, 0.56, 0.63), 0.45)
+	drive_mat.albedo_texture = _tex("res://assets/textures/asphalt_snow_diff_1k.jpg")
+	if drive_mat.albedo_texture == null:
+		drive_mat.albedo_texture = _noise_texture(0.06, 0.30)
+	else:
+		drive_mat.albedo_color = Color(0.92, 0.94, 0.97)
+	_box(home, Vector3(38, 0.09, 7.5), Vector3(-23, 0.07, 0), drive_mat)
+	for bx in range(-40, -3, 6):
+		for bz in [-4.4, 4.4]:
+			var bank := MeshInstance3D.new()
+			var bm := SphereMesh.new()
+			bm.radius = 1.0
+			bm.height = 1.1
+			bm.radial_segments = 12
+			bm.rings = 6
+			bank.mesh = bm
+			bank.scale = Vector3(3.0, 0.55, 0.8)
+			bank.position = Vector3(float(bx), 0.02, bz)
+			bank.material_override = snow_mat
+			home.add_child(bank)
+	# House: stone base, wood walls, snow roof, chimney, porch, warm windows.
+	_box(home, Vector3(11.4, 1.1, 10.4), Vector3(0, 0.55, 0), stone)
+	_box(home, Vector3(11, 6, 10), Vector3(0, 3.6, 0), wood)
 	var roof_mi := MeshInstance3D.new()
 	var prism := PrismMesh.new()
-	prism.size = Vector3(12, 3.4, 11)
+	prism.size = Vector3(12.4, 3.6, 11.4)
 	roof_mi.mesh = prism
-	roof_mi.position = Vector3(0, 7.7, 0)
-	var roof_mat := _mat(Color(0.30, 0.23, 0.18), 0.95)
-	roof_mat.albedo_texture = _noise_texture(0.08, 0.42)
+	roof_mi.position = Vector3(0, 8.4, 0)
+	var roof_mat := _mat(Color(0.30, 0.23, 0.18), 0.9)
+	roof_mat.albedo_texture = _tex("res://assets/textures/roof_diff_1k.jpg")
+	if roof_mat.albedo_texture == null:
+		roof_mat.albedo_texture = _noise_texture(0.08, 0.42)
 	roof_mat.uv1_scale = Vector3(3, 2, 1)
 	roof_mi.material_override = roof_mat
 	home.add_child(roof_mi)
-	# Attached garage with roller door facing road.
-	_box(home, Vector3(7, 4.2, 8), Vector3(-8.5, 2.1, 0), _mat(Color(0.42, 0.36, 0.30), 0.9))
-	_box(home, Vector3(5.4, 3.4, 0.18), Vector3(-8.5, 1.7, -4.05), _mat(Color(0.62, 0.64, 0.66), 0.55, 0.35))
-	for i in 5:
-		_box(home, Vector3(5.4, 0.08, 0.2), Vector3(-8.5, 0.5 + i * 0.65, -4.16), _mat(Color(0.30, 0.32, 0.34), 0.7))
+	_box(home, Vector3(12.6, 0.34, 11.6), Vector3(0, 6.85, 0), snow_mat)
+	_box(home, Vector3(1.5, 0.3, 11.8), Vector3(0, 10.15, 0), snow_mat)
+	_box(home, Vector3(0.95, 2.4, 0.95), Vector3(3.0, 9.2, -2.6), stone)
+	_box(home, Vector3(5.2, 0.28, 2.4), Vector3(-2.5, 3.15, -6.1), _mat(Color(0.30,0.21,0.14), 0.75))
+	_box(home, Vector3(1.35, 2.7, 0.14), Vector3(-2.5, 1.65, -5.08), _mat(Color(0.18,0.12,0.08), 0.75))
+	for wx in [-4.2, 0.8, 3.8]:
+		_box(home, Vector3(1.25, 1.45, 0.12), Vector3(wx, 4.4, -5.08), win)
+		_box(home, Vector3(1.25, 1.45, 0.12), Vector3(wx, 4.4, 5.08), win)
+	for wz in [-2.8, 1.8]:
+		_box(home, Vector3(0.12, 1.45, 1.25), Vector3(5.58, 4.4, wz), win)
+	# Attached garage, roller door WEST facing driveway/road.
+	_box(home, Vector3(7, 4.4, 8.6), Vector3(-8.7, 2.2, 0), _mat(Color(0.46, 0.39, 0.32), 0.85))
+	_box(home, Vector3(7.6, 0.32, 9.2), Vector3(-8.7, 4.55, 0), snow_mat)
+	_box(home, Vector3(0.2, 3.5, 5.6), Vector3(-12.28, 1.78, 0), _mat(Color(0.62, 0.64, 0.66), 0.5, 0.55))
+	for i in 6:
+		_box(home, Vector3(0.22, 0.09, 5.6), Vector3(-12.34, 0.45 + i * 0.58, 0), _mat(Color(0.30, 0.32, 0.34), 0.65, 0.4))
+	_box(home, Vector3(0.24, 0.5, 6.0), Vector3(-12.3, 3.85, 0), _mat(Color(0.85, 0.68, 0.28), 0.45, 0.6))
+	_solid(home, Vector3(11.2, 6.6, 10.2), Vector3(0, 3.3, 0))
+	_solid(home, Vector3(7.2, 4.4, 8.8), Vector3(-8.7, 2.2, 0))
+	# Nameplate + HOME sign readable from road, gold beacon column.
 	var sign := Label3D.new()
-	sign.text = str(save_data.get("name", "Ilyan")).to_upper()
-	sign.font_size = 96
-	sign.modulate = Color(0.85, 0.72, 0.42)
-	sign.position = Vector3(0, 4.6, -5.2)
+	sign.text = "HOME\n" + str(save_data.get("name", "Ilyan")).to_upper()
+	sign.font_size = 110
+	sign.modulate = Color(0.96, 0.94, 0.89)
+	sign.outline_size = 14
+	sign.outline_modulate = Color(0.08, 0.09, 0.11)
+	sign.position = Vector3(-13.5, 6.4, 0)
 	sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	home.add_child(sign)
+	home_beacon = MeshInstance3D.new()
+	var beacon_mesh := CylinderMesh.new()
+	beacon_mesh.top_radius = 1.1
+	beacon_mesh.bottom_radius = 1.7
+	beacon_mesh.height = 42.0
+	beacon_mesh.radial_segments = 16
+	home_beacon.mesh = beacon_mesh
+	var beacon_mat := StandardMaterial3D.new()
+	beacon_mat.albedo_color = Color(0.85, 0.68, 0.28, 0.16)
+	beacon_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	beacon_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	beacon_mat.no_depth_test = false
+	home_beacon.material_override = beacon_mat
+	home_beacon.position = Vector3(-8.7, 21, 0)
+	home_beacon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	home.add_child(home_beacon)
+	# Porch + driveway warm lights (brighten at night via lamp registry).
+	for lp in [Vector3(-6.2, 3.4, -5.6), Vector3(-13.2, 4.3, 0), Vector3(-30, 3.6, -4.8), Vector3(-30, 3.6, 4.8)]:
+		var omni := OmniLight3D.new()
+		omni.position = lp
+		omni.light_color = Color(1, 0.72, 0.40)
+		omni.light_energy = 0.8
+		omni.omni_range = 18.0
+		home.add_child(omni)
+		lamp_lights.append(omni)
+		_box(home, Vector3(0.34, 0.34, 0.34), lp, win)
+	# Yard: fence, pines, crates, barrel, log pile, parked shape. All solid.
+	var fence_mat := _mat(Color(0.32, 0.23, 0.15), 0.8)
+	_box(home, Vector3(30, 0.14, 0.12), Vector3(-6, 0.9, -11), fence_mat)
+	_box(home, Vector3(30, 0.14, 0.12), Vector3(-6, 0.9, 11), fence_mat)
+	_solid(home, Vector3(30, 1.0, 0.22), Vector3(-6, 0.5, -11))
+	_solid(home, Vector3(30, 1.0, 0.22), Vector3(-6, 0.5, 11))
+	var pine_mat := _mat(Color(0.06, 0.18, 0.12), 0.9)
+	var trunk_mat := _mat(Color(0.30, 0.21, 0.14), 0.85)
+	for tp in [Vector3(9, 0, -9), Vector3(10, 0, 8), Vector3(-16, 0, -9.5), Vector3(-16, 0, 9.5), Vector3(7, 0, 12)]:
+		_box(home, Vector3(0.55, 3.2, 0.55), tp + Vector3(0, 1.6, 0), trunk_mat)
+		for layer in 3:
+			var cone := MeshInstance3D.new()
+			var cm := CylinderMesh.new()
+			cm.top_radius = 0.05
+			cm.bottom_radius = 2.5 - layer * 0.62
+			cm.height = 4.0
+			cm.radial_segments = 10
+			cone.mesh = cm
+			cone.position = tp + Vector3(0, 4.2 + layer * 1.9, 0)
+			cone.material_override = pine_mat
+			home.add_child(cone)
+		_solid_cyl(home, 0.5, 3.4, tp + Vector3(0, 1.7, 0))
+	_box(home, Vector3(1.0, 1.0, 1.0), Vector3(-13.8, 0.5, 5.6), _mat(Color(0.45,0.33,0.20), 0.72))
+	_box(home, Vector3(0.85, 0.85, 0.85), Vector3(-12.8, 0.43, 6.4), _mat(Color(0.45,0.33,0.20), 0.72))
+	_solid(home, Vector3(2.0, 1.05, 1.8), Vector3(-13.3, 0.52, 6.0))
+	_contact_ao(home, Vector3(0, 0.06, 0), 9.0, 0.28)
+	_contact_ao(home, Vector3(-23, 0.12, 0), 8.0, 0.18)
 
 
 func challenge_defs() -> Array:
