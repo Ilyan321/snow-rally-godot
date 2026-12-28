@@ -436,6 +436,23 @@ func _build_car() -> VehicleBody3D:
 		rear_chamfer.rotation.y = -sx * 0.65
 		_box(body, Vector3(0.08, 0.08, 3.18), Vector3(sx * 0.99, 1.94, -0.62), black)
 	_box(body, Vector3(2.0, 0.10, 0.22), Vector3(0, 1.94, 0.70), paint)
+	# Sloped windshield + rounded roof edges for smooth silhouette.
+	var windshield := _box(body, Vector3(1.82, 0.08, 1.05), Vector3(0, 1.62, 0.72), glass)
+	windshield.rotation.x = 0.62
+	var rear_glass := _box(body, Vector3(1.82, 0.08, 0.85), Vector3(0, 1.66, -1.98), glass)
+	rear_glass.rotation.x = -0.48
+	for sx in [-0.94, 0.94]:
+		var edge := MeshInstance3D.new()
+		var edge_mesh := CylinderMesh.new()
+		edge_mesh.top_radius = 0.09
+		edge_mesh.bottom_radius = 0.09
+		edge_mesh.height = 3.05
+		edge_mesh.radial_segments = 12
+		edge.mesh = edge_mesh
+		edge.rotation.x = PI / 2
+		edge.position = Vector3(sx, 1.98, -0.62)
+		edge.material_override = paint
+		body.add_child(edge)
 	var col := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
 	shape.size = Vector3(2.02, 1.6, 4.72)
