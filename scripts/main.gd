@@ -273,7 +273,8 @@ func _build_village() -> void:
 		roof_mat.uv1_scale = Vector3(3, 2, 1)
 		roof_mi.material_override = roof_mat
 		house.add_child(roof_mi)
-		_box(house, Vector3(10.2, 0.35, 12.2), Vector3(0, 6.15, 0), roof)
+		_box(house, Vector3(10.2, 0.35, 12.2), Vector3(0, 6.55, 0), roof)
+		_box(house, Vector3(8.6, 0.28, 10.6), Vector3(0, 8.55, 0), roof)
 		_box(house, Vector3(0.9, 2.2, 0.9), Vector3(2.6, 8.2, -2.5), _mat(Color(0.48, 0.42, 0.38), 1.0))
 		_box(house, Vector3(1.3, 2.6, 0.12), Vector3(0, 1.3, 5.56), _mat(Color(0.16, 0.11, 0.08), 0.9))
 		_box(house, Vector3(4.5, 0.25, 2.2), Vector3(0, 2.9, 6.4), _mat(Color(0.30, 0.21, 0.14), 0.92))
