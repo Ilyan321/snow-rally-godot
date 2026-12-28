@@ -22,3 +22,9 @@ HDRI sky + reflection probes, soft shadows, lake reflection, snow SSS,
 particles, volumetric fog, speed FOV, ACES colour grade.
 
 Web version: https://snow-rally.vercel.app
+
+## HDRI (CC0 Poly Haven Passendorf Snow)
+```bash
+mkdir -p assets/hdri && curl -L -o assets/hdri/passendorf_snow_1k.exr https://dl.polyhaven.org/file/ph-assets/HDRIs/exr/1k/passendorf_snow_1k.exr
+```
+Then run game, real winter sky reflections load automatically.

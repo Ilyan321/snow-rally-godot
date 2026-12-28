@@ -118,8 +118,12 @@ func _build_environment() -> void:
 	sky_mat.energy_multiplier = 1.1
 	sky_mat.ground_bottom_color = Color(0.55, 0.60, 0.66)
 	sky_mat.ground_horizon_color = Color(0.88, 0.87, 0.82)
-	sky_mat.sky_horizon_color = Color(0.95, 0.91, 0.84)
 	sky.sky_material = sky_mat
+	if ResourceLoader.exists("res://assets/hdri/passendorf_snow_1k.exr"):
+		var pano := PanoramaSkyMaterial.new()
+		pano.panorama = load("res://assets/hdri/passendorf_snow_1k.exr")
+		pano.energy_multiplier = 0.85
+		sky.sky_material = pano
 	e.sky = sky
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	e.fog_enabled = true
