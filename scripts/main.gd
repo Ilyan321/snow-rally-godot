@@ -15,6 +15,7 @@ func _ready() -> void:
 	_build_props()
 	_build_landmarks()
 	_build_village_pines()
+	_build_collectibles()
 	_contact_ao(self, Vector3(82, 0.05, 232), 9.0, 0.28)
 	_build_lamps()
 	_build_snow()
@@ -72,6 +73,7 @@ func _mat(color: Color, roughness := 0.9, metallic := 0.0) -> StandardMaterial3D
 
 func _build_environment() -> void:
 	var sun := DirectionalLight3D.new()
+	sun_ref = sun
 	sun.rotation_degrees = Vector3(-38, -35, 0)
 	sun.light_energy = 1.55
 	sun.light_color = Color(1, 0.9, 0.75)
@@ -539,6 +541,21 @@ func _process(_delta: float) -> void:
 		speed_label.text = "%d km/h" % int(car.linear_velocity.length() * 3.6)
 	if engine_player:
 		engine_player.pitch_scale = 0.75 + clampf(car.linear_velocity.length() / 42.0, 0.0, 1.7)
+	for item in collectibles:
+		if not item["taken"] and Vector2(car.global_position.x, car.global_position.z).distance_to(Vector2(item["pos"].x, item["pos"].z)) < 9.0:
+			item["taken"] = true
+			item["node"].visible = false
+			save_data["credits"] = int(save_data.get("credits", 2500)) + 500
+			save_data["xp"] = int(save_data.get("xp", 0)) + 40
+			_persist()
+			if challenge_label:
+				challenge_label.text = "Golden flag +500 credits"
+	if Input.is_key_pressed(KEY_N) and sun_ref:
+		time_index = (time_index + 1) % 3
+		var energies := [1.55, 0.85, 0.18]
+		var angles := [-38.0, -14.0, -52.0]
+		sun_ref.light_energy = energies[time_index]
+		sun_ref.rotation_degrees.x = angles[time_index]
 	if Input.is_key_pressed(KEY_P):
 		paint_index = (paint_index + 1) % paint_colors.size()
 		save_data["paint"] = paint_index
@@ -570,6 +587,9 @@ var garage_label: Label
 var engine_player: AudioStreamPlayer
 var map_open := false
 var paint_index := 0
+var collectibles: Array = []
+var sun_ref: DirectionalLight3D
+var time_index := 0
 var paint_colors := [Color(0.92,0.91,0.88), Color(0.62,0.16,0.14), Color(0.14,0.28,0.42), Color(0.16,0.34,0.26), Color(0.85,0.62,0.20), Color(0.12,0.12,0.13)]
 var challenge_label: Label
 var challenge_time := -1.0
@@ -944,3 +964,18 @@ func _build_village_pines() -> void:
 			cone.position.y = 4.4 + layer * 1.85
 			cone.material_override = snow_cap if layer == 3 else pine
 			tree.add_child(cone)
+
+
+func _build_collectibles() -> void:
+	var gold := _mat(Color(0.85, 0.68, 0.28), 0.4, 0.4)
+	gold.emission_enabled = true
+	gold.emission = Color(0.85, 0.62, 0.20)
+	gold.emission_energy_multiplier = 1.2
+	var spots := [Vector3(40,0,-120), Vector3(-120,0,40), Vector3(180,0,180), Vector3(-370,0,-80), Vector3(390,0,320), Vector3(-390,0,-430), Vector3(0,0,430), Vector3(240,0,-240), Vector3(-240,0,240), Vector3(520,0,60), Vector3(-520,0,-60), Vector3(60,0,-520)]
+	for pos in spots:
+		var flag := Node3D.new()
+		flag.position = pos + Vector3(0, 2.2, 0)
+		add_child(flag)
+		_box(flag, Vector3(0.14, 4.4, 0.14), Vector3(0, -0.4, 0), gold)
+		_box(flag, Vector3(1.5, 0.85, 0.07), Vector3(0.75, 1.55, 0), gold)
+		collectibles.append({"pos": pos, "node": flag, "taken": false})
