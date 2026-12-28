@@ -14,6 +14,7 @@ func _ready() -> void:
 	_build_roads()
 	_build_props()
 	_build_landmarks()
+	_build_village_pines()
 	_contact_ao(self, Vector3(82, 0.05, 232), 9.0, 0.28)
 	_build_lamps()
 	_build_snow()
@@ -251,7 +252,10 @@ func _build_village() -> void:
 		prism.size = Vector3(10, 3.2, 12)
 		roof_mi.mesh = prism
 		roof_mi.position = Vector3(0, 7.6, 0)
-		roof_mi.material_override = _mat(Color(0.23, 0.18, 0.14), 0.95)
+		var roof_mat := _mat(Color(0.30, 0.23, 0.18), 0.95)
+		roof_mat.albedo_texture = _noise_texture(0.08, 0.42)
+		roof_mat.uv1_scale = Vector3(3, 2, 1)
+		roof_mi.material_override = roof_mat
 		house.add_child(roof_mi)
 		_box(house, Vector3(10.2, 0.35, 12.2), Vector3(0, 6.15, 0), roof)
 		_box(house, Vector3(0.9, 2.2, 0.9), Vector3(2.6, 8.2, -2.5), _mat(Color(0.48, 0.42, 0.38), 1.0))
@@ -322,6 +326,8 @@ func _build_car() -> VehicleBody3D:
 	paint.clearcoat_enabled = true
 	paint.clearcoat = 1.0
 	paint.clearcoat_roughness = 0.08
+	paint.albedo_texture = _noise_texture(0.35, 0.10)
+	paint.uv1_scale = Vector3(4, 4, 1)
 	var glass := _mat(Color(0.03, 0.06, 0.08), 0.05, 0.85)
 	glass.metallic_specular = 1.0
 	_box(body, Vector3(2.02, 1.15, 4.72), Vector3(0, 0.55, 0), paint)
@@ -625,6 +631,11 @@ func _build_landmarks() -> void:
 
 func _build_roads() -> void:
 	var road_mat := _mat(Color(0.68, 0.72, 0.76), 0.42, 0.08)
+	road_mat.albedo_texture = _noise_texture(0.06, 0.30)
+	road_mat.uv1_scale = Vector3(1, 28, 1)
+	road_mat.normal_enabled = true
+	road_mat.normal_texture = _noise_texture(0.12, 0.45)
+	road_mat.normal_scale = 0.4
 	road_mat.metallic_specular = 0.65
 	# Village main street + ring segments as flat ribbons slightly above snow.
 	_box(self, Vector3(9, 0.08, 420), Vector3(40, 0.06, 0), road_mat)
@@ -790,7 +801,10 @@ func _build_home() -> void:
 	prism.size = Vector3(12, 3.4, 11)
 	roof_mi.mesh = prism
 	roof_mi.position = Vector3(0, 7.7, 0)
-	roof_mi.material_override = _mat(Color(0.23, 0.18, 0.14), 0.95)
+	var roof_mat := _mat(Color(0.30, 0.23, 0.18), 0.95)
+		roof_mat.albedo_texture = _noise_texture(0.08, 0.42)
+		roof_mat.uv1_scale = Vector3(3, 2, 1)
+		roof_mi.material_override = roof_mat
 	home.add_child(roof_mi)
 	# Attached garage with roller door facing road.
 	_box(home, Vector3(7, 4.2, 8), Vector3(-8.5, 2.1, 0), _mat(Color(0.42, 0.36, 0.30), 0.9))
@@ -858,3 +872,41 @@ func make_particles(parent: Node3D, pos: Vector3, amount: int, lifetime: float, 
 	particles.draw_pass_1 = quad
 	parent.add_child(particles)
 	return particles
+
+
+func _build_village_pines() -> void:
+	var trunk := _mat(Color(0.28, 0.19, 0.12), 1.0)
+	var pine := _mat(Color(0.10, 0.24, 0.17), 0.96)
+	pine.albedo_texture = _noise_texture(0.14, 0.45)
+	var snow_cap := _mat(Color(0.88, 0.90, 0.91), 0.95)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 123
+	for i in 64:
+		var side := -1.0 if i % 2 == 0 else 1.0
+		var x := 40.0 + side * rng.randf_range(17.0, 95.0)
+		var z := rng.randf_range(-210.0, 250.0)
+		var tree := Node3D.new()
+		tree.position = Vector3(x, 0, z)
+		var sc := rng.randf_range(0.75, 1.35)
+		tree.scale = Vector3.ONE * sc
+		add_child(tree)
+		var t := MeshInstance3D.new()
+		var cyl := CylinderMesh.new()
+		cyl.top_radius = 0.22
+		cyl.bottom_radius = 0.38
+		cyl.height = 3.4
+		t.mesh = cyl
+		t.position.y = 1.7
+		t.material_override = trunk
+		tree.add_child(t)
+		for layer in 4:
+			var cone := MeshInstance3D.new()
+			var cm := CylinderMesh.new()
+			cm.top_radius = 0.06
+			cm.bottom_radius = 2.7 - layer * 0.55
+			cm.height = 4.2
+			cm.radial_segments = 11
+			cone.mesh = cm
+			cone.position.y = 4.4 + layer * 1.85
+			cone.material_override = snow_cap if layer == 3 else pine
+			tree.add_child(cone)
