@@ -88,7 +88,8 @@ func _build_environment() -> void:
 	var sun := DirectionalLight3D.new()
 	sun_ref = sun
 	sun.rotation_degrees = Vector3(-38, -35, 0)
-	sun.light_energy = 1.85
+	sun.light_energy = 2.6
+	sun.light_color = Color(1.0, 0.86, 0.70)
 	sun.light_color = Color(1, 0.9, 0.75)
 	sun.shadow_enabled = true
 	sun.shadow_blur = 2.4
@@ -124,8 +125,8 @@ func _build_environment() -> void:
 	e.fog_enabled = true
 	e.fog_light_color = Color(0.84, 0.88, 0.89)
 	e.fog_density = 0.00012
-	e.tonemap_exposure = 0.70
-	e.ambient_light_energy = 0.38
+	e.tonemap_exposure = 1.0
+	e.ambient_light_energy = 0.6
 	e.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	e.adjustment_enabled = true
 	e.adjustment_brightness = 0.98
@@ -338,11 +339,11 @@ func _build_car() -> VehicleBody3D:
 	body.angular_damp = 2.4
 	body.linear_damp = 0.12
 	add_child(body)
-	var paint := _mat(paint_colors[int(save_data.get("paint", 0)) % paint_colors.size()], 0.16, 0.18)
+	var paint := _mat(paint_colors[int(save_data.get("paint", 0)) % paint_colors.size()], 0.30, 0.80)
 	paint.metallic_specular = 0.85
 	paint.clearcoat_enabled = true
 	paint.clearcoat = 1.0
-	paint.clearcoat_roughness = 0.08
+	paint.clearcoat_roughness = 0.05
 	paint.albedo_texture = _noise_texture(0.35, 0.10)
 	paint.uv1_scale = Vector3(4, 4, 1)
 	var glass := _mat(Color(0.03, 0.06, 0.08), 0.05, 0.85)
