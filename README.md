@@ -28,3 +28,12 @@ Web version: https://snow-rally.vercel.app
 mkdir -p assets/hdri && curl -L -o assets/hdri/passendorf_snow_1k.exr https://dl.polyhaven.org/file/ph-assets/HDRIs/exr/1k/passendorf_snow_1k.exr
 ```
 Then run game, real winter sky reflections load automatically.
+
+## CC0 textures (Poly Haven)
+```bash
+mkdir -p assets/textures
+cd assets/textures
+for f in snow_02_diff_1k snow_02_nor_gl_1k snow_02_rough_1k; do curl -L -o $f.jpg https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/snow_02/$f.jpg; done
+curl -L -o asphalt_snow_diff_1k.jpg https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/asphalt_snow/asphalt_snow_diff_1k.jpg
+cd ../..
+```

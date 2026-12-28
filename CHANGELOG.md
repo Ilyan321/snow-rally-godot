@@ -3,3 +3,21 @@
 - Phases 0-8: world, village, forest, roads, lamps, snow, SUV, physics, minimap, challenges, home/garage/save
 - Phase 9.1-9.12: procedural noise, normals, roughness, SSAO/SSIL, HDRI probes, soft shadows, lake ice, SSS, particles, volumetric, motion feel, colour grade
 - Surgical: house palette/trim/balcony, church, sign, car detail, textures, village pines, engine audio, full map, export presets, quality keys, paint switching
+
+## 2026-12-28 evening realism loops (Ilyan away)
+1. Light/sky: saturated blue fallback sky, HDRI energy 1.15, sun 2.35 warm,
+   shadow opacity 0.84 blur 1.35, blue ambient, SDFGI bounce, exposure 0.74.
+2. Car: fender flare torus arches, chrome window/headlight/spare trim,
+   tyre tread blocks, mudflaps, wipers, exhaust tips, skid plate, fin.
+3. Trees: fixed cream-yellow snow cap colour bug, dark green 4-layer
+   cones + branch discs, small snow caps only, rotation jitter.
+4. Village: crates/barrels/log piles along road, side windows, ridge snow,
+   house contact AO.
+5. Road: rounded snowbank mounds (was slabs), darker packed road,
+   centre dashes, blue snow shader.
+6. CC0 Poly Haven snow_02 PBR + asphalt_snow wired load-if-present,
+   docs/ASSETS.md, README download commands.
+7. HUD: label shadows, minimap gold border.
+8. Mountain backdrop ring with snow caps, 10 parked cars with snow roofs.
+Validated: Godot 4.3 headless parse check both scripts, --import exit 0,
+smoke run --quit-after exit 0 (dummy renderer warnings only, no script errors).

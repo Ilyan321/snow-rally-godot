@@ -4,7 +4,8 @@ var car_heading := 0.0
 var markers: Array = []
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0.08, 0.10, 0.12, 0.78))
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0.08, 0.10, 0.12, 0.82))
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0.85, 0.68, 0.28, 0.9), false, 2.0)
 	var centre := size * 0.5
 	var scale_factor := size.x / 1250.0
 	# Roads
