@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-12-30 realism loop batch 2: caches, shadow discipline, bug fixes
+- Shared caches for materials, box meshes, noise textures, collision shapes
+  and contact-AO discs; mutated materials take private copies.
+- Thin/small props no longer render into shadow map; small props cull past
+  230 m, medium past 460 m. Lamp omni lights off by day and beyond 260 m.
+- Snowfall follows the car (world-space flakes); wheel spray gated by
+  speed; minimap redraw throttled to 15 Hz (30 Hz full map).
+- Fixes: drift challenges run their full 60 s (were finishing instantly),
+  buying Kestrel Hatch R no longer drains credits twice, paint index loads
+  from save and applies live, tyre choice (T) now changes grip.
+- Verified Godot 4.3 headless + software-render frame: exit 0, 0 script
+  errors. FPS gate is Ilyan's run (Intel UHD).
+
 ## 2026-12-30 realism loop batch 1: pine system + density
 - Merged-geometry pine (5 drooping jittered layers, vertex-colour snow
   dusting, 3 variants) instanced with MultiMesh: forest 700->950 trees,

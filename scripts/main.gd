@@ -7,6 +7,21 @@ var camera: Camera3D
 var steer := 0.0
 var throttle_smooth := 0.0
 var brake_smooth := 0.0
+# Batch 2 caches: identical materials/meshes/textures/shapes are shared
+# instead of rebuilt per box/house. Callers that mutate a material after
+# _mat() take .duplicate() so the shared copy stays clean.
+var _mat_cache := {}
+var _box_mesh_cache := {}
+var _noise_cache := {}
+var _shape_cache := {}
+var _contact_cache := {}
+var _phys_mat: PhysicsMaterial
+var snow_particles: GPUParticles3D
+var spray_emitters: Array = []
+var exhaust_emitter: GPUParticles3D
+var car_paint_mat: StandardMaterial3D
+var _minimap_accum := 1.0
+var _minimap_was_full := false
 
 func _ready() -> void:
 	_build_environment()
@@ -46,9 +61,9 @@ func _ready() -> void:
 	for hx in [-90.0, -35.0, 75.0, 120.0]:
 		make_particles(self, Vector3(hx, 9.6, hx * 0.45), 55, 4.2, Color(0.78, 0.80, 0.82, 0.26), 0.85, 1.35, 0.42)
 	car = _build_car()
-	make_particles(car, Vector3(-0.85, 0.25, -2.1), 110, 0.65, Color(0.94, 0.95, 0.96, 0.20), 0.07, 2.6, -4.5)
-	make_particles(car, Vector3(0.85, 0.25, -2.1), 110, 0.65, Color(0.94, 0.95, 0.96, 0.20), 0.07, 2.6, -4.5)
-	make_particles(car, Vector3(-0.62, 0.32, -2.62), 90, 1.15, Color(0.88, 0.90, 0.92, 0.16), 0.11, 1.15, 0.55)
+	spray_emitters.append(make_particles(car, Vector3(-0.85, 0.25, -2.1), 110, 0.65, Color(0.94, 0.95, 0.96, 0.20), 0.07, 2.6, -4.5))
+	spray_emitters.append(make_particles(car, Vector3(0.85, 0.25, -2.1), 110, 0.65, Color(0.94, 0.95, 0.96, 0.20), 0.07, 2.6, -4.5))
+	exhaust_emitter = make_particles(car, Vector3(-0.62, 0.32, -2.62), 90, 1.15, Color(0.88, 0.90, 0.92, 0.16), 0.11, 1.15, 0.55)
 	engine_player = AudioStreamPlayer.new()
 	var wav := AudioStreamWAV.new()
 	wav.format = AudioStreamWAV.FORMAT_8_BITS
@@ -70,6 +85,9 @@ func _ready() -> void:
 	add_child(camera)
 
 func _noise_texture(freq: float, contrast: float = 0.55) -> NoiseTexture2D:
+	var key := "%.4f|%.3f" % [freq, contrast]
+	if _noise_cache.has(key):
+		return _noise_cache[key]
 	var tex := NoiseTexture2D.new()
 	tex.width = 256
 	tex.height = 256
@@ -82,6 +100,7 @@ func _noise_texture(freq: float, contrast: float = 0.55) -> NoiseTexture2D:
 	ramp.set_color(0, Color(1.0 - contrast, 1.0 - contrast, 1.0 - contrast))
 	ramp.set_color(1, Color(1, 1, 1))
 	tex.color_ramp = ramp
+	_noise_cache[key] = tex
 	return tex
 
 func _tex(path: String) -> Texture2D:
@@ -90,10 +109,14 @@ func _tex(path: String) -> Texture2D:
 	return null
 
 func _mat(color: Color, roughness := 0.9, metallic := 0.0) -> StandardMaterial3D:
+	var key := "%s|%.3f|%.3f" % [color.to_html(), roughness, metallic]
+	if _mat_cache.has(key):
+		return _mat_cache[key]
 	var m := StandardMaterial3D.new()
 	m.albedo_color = color
 	m.roughness = roughness
 	m.metallic = metallic
+	_mat_cache[key] = m
 	return m
 
 func _build_environment() -> void:
@@ -288,24 +311,48 @@ func _build_terrain() -> void:
 
 func _box(parent: Node, size: Vector3, pos: Vector3, mat: Material, rot_y := 0.0) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
-	var b := BoxMesh.new()
-	b.size = size
-	mi.mesh = b
+	var key := "%.3f,%.3f,%.3f" % [size.x, size.y, size.z]
+	if not _box_mesh_cache.has(key):
+		var b := BoxMesh.new()
+		b.size = size
+		_box_mesh_cache[key] = b
+	mi.mesh = _box_mesh_cache[key]
 	mi.position = pos
 	mi.rotation.y = rot_y
 	mi.material_override = mat
+	# Shadow discipline: thin/small trim never renders into the 4-split
+	# shadow map (balusters, frames, posts, dashes, cracks).
+	var thin := minf(size.x, minf(size.y, size.z))
+	var longest := maxf(size.x, maxf(size.y, size.z))
+	if thin < 0.35 or longest < 0.6:
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# Cull small props far away; buildings/landmarks stay visible.
+	if longest < 1.6:
+		mi.visibility_range_end = 230.0
+		mi.visibility_range_end_margin = 30.0
+	elif longest < 4.5:
+		mi.visibility_range_end = 460.0
+		mi.visibility_range_end_margin = 60.0
 	parent.add_child(mi)
 	return mi
 
+func _shared_phys_mat() -> PhysicsMaterial:
+	if _phys_mat == null:
+		_phys_mat = PhysicsMaterial.new()
+		_phys_mat.friction = 0.9
+		_phys_mat.bounce = 0.05
+	return _phys_mat
+
 func _solid(parent: Node, size: Vector3, pos: Vector3, rot_y := 0.0) -> void:
 	var body := StaticBody3D.new()
-	body.physics_material_override = PhysicsMaterial.new()
-	body.physics_material_override.friction = 0.9
-	body.physics_material_override.bounce = 0.05
+	body.physics_material_override = _shared_phys_mat()
 	var col := CollisionShape3D.new()
-	var shape := BoxShape3D.new()
-	shape.size = size
-	col.shape = shape
+	var key := "box:%.3f,%.3f,%.3f" % [size.x, size.y, size.z]
+	if not _shape_cache.has(key):
+		var shape := BoxShape3D.new()
+		shape.size = size
+		_shape_cache[key] = shape
+	col.shape = _shape_cache[key]
 	col.position = pos
 	col.rotation.y = rot_y
 	body.add_child(col)
@@ -313,11 +360,15 @@ func _solid(parent: Node, size: Vector3, pos: Vector3, rot_y := 0.0) -> void:
 
 func _solid_cyl(parent: Node, radius: float, height: float, pos: Vector3) -> void:
 	var body := StaticBody3D.new()
+	body.physics_material_override = _shared_phys_mat()
 	var col := CollisionShape3D.new()
-	var shape := CylinderShape3D.new()
-	shape.radius = radius
-	shape.height = height
-	col.shape = shape
+	var key := "cyl:%.3f,%.3f" % [radius, height]
+	if not _shape_cache.has(key):
+		var shape := CylinderShape3D.new()
+		shape.radius = radius
+		shape.height = height
+		_shape_cache[key] = shape
+	col.shape = _shape_cache[key]
 	col.position = pos
 	body.add_child(col)
 	parent.add_child(body)
@@ -325,9 +376,9 @@ func _solid_cyl(parent: Node, radius: float, height: float, pos: Vector3) -> voi
 func _build_village() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 42
-	var wood := _mat(Color(0.36, 0.25, 0.17), 0.70)
+	var wood := _mat(Color(0.36, 0.25, 0.17), 0.70).duplicate() as StandardMaterial3D
 	var roof := _mat(Color(0.92, 0.91, 0.89), 0.72)
-	var window_mat := _mat(Color(1, 0.79, 0.47), 0.4)
+	var window_mat := _mat(Color(1, 0.79, 0.47), 0.4).duplicate() as StandardMaterial3D
 	window_mat.emission_enabled = true
 	window_mat.emission = Color(1, 0.62, 0.24)
 	window_mat.emission_energy_multiplier = 1.8
@@ -340,7 +391,7 @@ func _build_village() -> void:
 		house.rotation.y = rng.randf() * PI
 		add_child(house)
 		var palette := [Color(0.42, 0.30, 0.20), Color(0.55, 0.42, 0.30), Color(0.38, 0.30, 0.24), Color(0.62, 0.52, 0.40), Color(0.34, 0.26, 0.20)]
-		var wall := _mat(palette[i % palette.size()], 0.70)
+		var wall := _mat(palette[i % palette.size()], 0.70).duplicate() as StandardMaterial3D
 		wall.albedo_texture = load("res://assets/textures/wood_wall_diff_1k.jpg") if ResourceLoader.exists("res://assets/textures/wood_wall_diff_1k.jpg") else _noise_texture(0.045, 0.38)
 		wall.uv1_scale = Vector3(2.5, 1.6, 1)
 		wall.normal_enabled = true
@@ -360,7 +411,7 @@ func _build_village() -> void:
 		prism.size = Vector3(10, 3.2, 12)
 		roof_mi.mesh = prism
 		roof_mi.position = Vector3(0, 7.6, 0)
-		var roof_mat := _mat(Color(0.30, 0.23, 0.18), 0.95)
+		var roof_mat := _mat(Color(0.30, 0.23, 0.18), 0.95).duplicate() as StandardMaterial3D
 		roof_mat.albedo_texture = _noise_texture(0.08, 0.42)
 		roof_mat.uv1_scale = Vector3(3, 2, 1)
 		roof_mi.material_override = roof_mat
@@ -628,14 +679,15 @@ func _build_car() -> VehicleBody3D:
 	body.angular_damp = 3.2
 	body.linear_damp = 0.05
 	add_child(body)
-	var paint := _mat(paint_colors[int(save_data.get("paint", 0)) % paint_colors.size()], 0.30, 0.80)
+	var paint := _mat(paint_colors[int(save_data.get("paint", 0)) % paint_colors.size()], 0.30, 0.80).duplicate() as StandardMaterial3D
 	paint.metallic_specular = 0.85
 	paint.clearcoat_enabled = true
 	paint.clearcoat = 1.0
 	paint.clearcoat_roughness = 0.05
 	paint.albedo_texture = _noise_texture(0.35, 0.10)
 	paint.uv1_scale = Vector3(4, 4, 1)
-	var glass := _mat(Color(0.03, 0.06, 0.08), 0.05, 0.0)
+	car_paint_mat = paint
+	var glass := _mat(Color(0.03, 0.06, 0.08), 0.05, 0.0).duplicate() as StandardMaterial3D
 	glass.metallic_specular = 1.0
 	glass.clearcoat_enabled = true
 	glass.clearcoat = 1.0
@@ -648,7 +700,7 @@ func _build_car() -> VehicleBody3D:
 	_box(body, Vector3(2.08, 0.44, 0.3), Vector3(0, 0.25, 2.42), black)
 	_box(body, Vector3(2.08, 0.44, 0.3), Vector3(0, 0.25, -2.42), black)
 	_box(body, Vector3(1.5, 0.62, 0.1), Vector3(0, 0.75, 2.38), black)
-	var tail := _mat(Color(0.75, 0.08, 0.08), 0.35)
+	var tail := _mat(Color(0.75, 0.08, 0.08), 0.35).duplicate() as StandardMaterial3D
 	tail.emission_enabled = true
 	tail.emission = Color(0.9, 0.1, 0.1)
 	tail.emission_energy_multiplier = 1.4
@@ -674,7 +726,7 @@ func _build_car() -> VehicleBody3D:
 	spare_cover.position = Vector3(0, 0.95, -2.56)
 	spare_cover.material_override = paint
 	body.add_child(spare_cover)
-	var head := _mat(Color(1, 0.94, 0.82), 0.25)
+	var head := _mat(Color(1, 0.94, 0.82), 0.25).duplicate() as StandardMaterial3D
 	head.emission_enabled = true
 	head.emission = Color(1, 0.88, 0.62)
 	head.emission_energy_multiplier = 2.2
@@ -900,10 +952,12 @@ func _physics_process(delta: float) -> void:
 	if throttle == 0.0 and speed > 2.0:
 		car.brake = maxf(car.brake, clampf(speed * 0.55, 4.0, 18.0))
 	# Handbrake: rear grip drops for controlled slide, front keeps bite.
+	var tyre_grip := {"snow": 2.6, "ice": 2.85, "studded": 3.05, "allterrain": 2.45}
+	var base_grip: float = tyre_grip.get(str(save_data.get("tyres", "snow")), 2.6)
 	for wheel in car.get_children():
 		if wheel is VehicleWheel3D:
 			var rear: bool = wheel.position.z < 0.0
-			wheel.wheel_friction_slip = 1.15 if (rear and Input.is_key_pressed(KEY_SPACE)) else 2.6
+			wheel.wheel_friction_slip = 1.15 if (rear and Input.is_key_pressed(KEY_SPACE)) else base_grip
 	if Input.is_key_pressed(KEY_E) and challenge_time < 0.0:
 		for def in challenge_defs():
 			if car.global_position.distance_to(def["start"]) < 30.0:
@@ -920,9 +974,11 @@ func _physics_process(delta: float) -> void:
 		var lateral := absf(car.global_transform.basis.x.dot(car.linear_velocity))
 		if lateral > 3.0 and car.linear_velocity.length() > 8.0:
 			drift_score += lateral * car.linear_velocity.length() * delta * 6.0
-		if active_challenge.get("type", "") == "drift" and challenge_time >= 60.0:
-			next_checkpoint = checkpoints.size()
-		if next_checkpoint < checkpoints.size():
+		var drift_running: bool = active_challenge.get("type", "") == "drift" and challenge_time < 60.0
+		if drift_running:
+			if challenge_label:
+				challenge_label.text = "%s  Drift %d  %.0fs left" % [active_challenge.get("name", ""), int(drift_score), 60.0 - challenge_time]
+		elif next_checkpoint < checkpoints.size():
 			var checkpoint_target: Vector3 = checkpoints[next_checkpoint]
 			if Vector2(car.global_position.x, car.global_position.z).distance_to(Vector2(checkpoint_target.x, checkpoint_target.z)) < 14.0:
 				next_checkpoint += 1
@@ -968,12 +1024,16 @@ func _physics_process(delta: float) -> void:
 		_persist()
 		if garage_label:
 			garage_label.text = "Tyres: %s" % tyres[idx]
-	if key_tapped(KEY_B) and int(save_data.get("credits", 0)) >= 18000 and int(save_data.get("level", 1)) >= 2:
-		save_data["credits"] = int(save_data["credits"]) - 18000
-		save_data["car"] = "Kestrel Hatch R"
-		_persist()
-		if garage_label:
-			garage_label.text = "Bought Kestrel Hatch R"
+	if key_tapped(KEY_B):
+		if str(save_data.get("car", "")) == "Kestrel Hatch R":
+			if garage_label:
+				garage_label.text = "Kestrel Hatch R already owned"
+		elif int(save_data.get("credits", 0)) >= 18000 and int(save_data.get("level", 1)) >= 2:
+			save_data["credits"] = int(save_data["credits"]) - 18000
+			save_data["car"] = "Kestrel Hatch R"
+			_persist()
+			if garage_label:
+				garage_label.text = "Bought Kestrel Hatch R"
 	if Input.is_key_pressed(KEY_R):
 		car.global_position = Vector3(40, 1.2, 205)
 		car.linear_velocity = Vector3.ZERO
@@ -1022,8 +1082,10 @@ func _process(delta: float) -> void:
 		paint_index = (paint_index + 1) % paint_colors.size()
 		save_data["paint"] = paint_index
 		_persist()
+		if car_paint_mat:
+			car_paint_mat.albedo_color = paint_colors[paint_index]
 		if garage_label:
-			garage_label.text = "Paint changed, restart to apply fully. Index %d" % paint_index
+			garage_label.text = "Paint changed. Index %d" % paint_index
 	if key_tapped(KEY_1):
 		_apply_quality(1)
 	if key_tapped(KEY_2):
@@ -1040,8 +1102,18 @@ func _process(delta: float) -> void:
 			beacon.global_position = checkpoints[next_checkpoint] + Vector3(0, 17, 0)
 		else:
 			beacon.visible = false
+	if snow_particles:
+		snow_particles.global_position = car.global_position + Vector3(0, 30, 0)
+	var spray_ratio := clampf((speed_ms - 4.0) / 18.0, 0.0, 1.0)
+	for emitter in spray_emitters:
+		(emitter as GPUParticles3D).amount_ratio = spray_ratio
+	if exhaust_emitter:
+		exhaust_emitter.amount_ratio = 0.35 + clampf(speed_ms / 30.0, 0.0, 0.65)
+	_minimap_accum += delta
 	var minimap := get_node_or_null("CanvasLayer/Minimap")
-	if minimap:
+	if minimap and (_minimap_accum >= (1.0 / 30.0 if map_open else 1.0 / 15.0) or map_open != _minimap_was_full):
+		_minimap_accum = 0.0
+		_minimap_was_full = map_open
 		minimap.car_pos = car.global_position
 		minimap.car_heading = car.rotation.y
 		minimap.markers = checkpoints
@@ -1105,7 +1177,7 @@ func _build_props() -> void:
 	_solid(self, Vector3(0.22, 1.05, 470), Vector3(28.0, 0.52, 45))
 	_solid(self, Vector3(0.22, 1.05, 414), Vector3(52.0, 0.52, 17))
 	_solid(self, Vector3(0.22, 1.05, 40), Vector3(52.0, 0.52, 260))
-	var crate_mat := _mat(Color(0.45, 0.33, 0.20), 0.72)
+	var crate_mat := _mat(Color(0.45, 0.33, 0.20), 0.72).duplicate() as StandardMaterial3D
 	crate_mat.albedo_texture = _noise_texture(0.10, 0.4)
 	var barrel_mat := _mat(Color(0.30, 0.38, 0.44), 0.55, 0.65)
 	var log_mat := _mat(Color(0.38, 0.27, 0.18), 0.78)
@@ -1160,18 +1232,21 @@ func _build_props() -> void:
 
 func _contact_ao(parent: Node3D, pos: Vector3, radius: float, opacity: float = 0.34) -> void:
 	var disc := MeshInstance3D.new()
-	var mesh := CylinderMesh.new()
-	mesh.top_radius = radius
-	mesh.bottom_radius = radius
-	mesh.height = 0.03
-	mesh.radial_segments = 24
-	disc.mesh = mesh
+	var key := "%.2f|%.2f" % [radius, opacity]
+	if not _contact_cache.has(key):
+		var mesh := CylinderMesh.new()
+		mesh.top_radius = radius
+		mesh.bottom_radius = radius
+		mesh.height = 0.03
+		mesh.radial_segments = 24
+		var m := StandardMaterial3D.new()
+		m.albedo_color = Color(0.10, 0.14, 0.20, opacity)
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_contact_cache[key] = [mesh, m]
+	disc.mesh = _contact_cache[key][0]
 	disc.position = pos
-	var m := StandardMaterial3D.new()
-	m.albedo_color = Color(0.10, 0.14, 0.20, opacity)
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	disc.material_override = m
+	disc.material_override = _contact_cache[key][1]
 	disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(disc)
 
@@ -1193,7 +1268,7 @@ func _build_landmarks() -> void:
 	spire.rotation.y = PI / 4
 	spire.material_override = _mat(Color(0.20, 0.26, 0.30), 0.85)
 	church.add_child(spire)
-	var win := _mat(Color(1, 0.80, 0.48), 0.4)
+	var win := _mat(Color(1, 0.80, 0.48), 0.4).duplicate() as StandardMaterial3D
 	win.emission_enabled = true
 	win.emission = Color(1, 0.62, 0.24)
 	win.emission_energy_multiplier = 1.7
@@ -1215,7 +1290,7 @@ func _build_landmarks() -> void:
 	_box(self, Vector3(0.18, 3.2, 0.18), Vector3(33.4, 1.6, 178), _mat(Color(0.30, 0.21, 0.14), 0.70))
 
 func _build_roads() -> void:
-	var road_mat := _mat(Color(0.52, 0.58, 0.65), 0.42, 0.0)
+	var road_mat := _mat(Color(0.52, 0.58, 0.65), 0.42, 0.0).duplicate() as StandardMaterial3D
 	road_mat.albedo_texture = _tex("res://assets/textures/asphalt_snow_diff_1k.jpg")
 	if road_mat.albedo_texture == null:
 		road_mat.albedo_texture = _noise_texture(0.06, 0.30)
@@ -1231,11 +1306,11 @@ func _build_roads() -> void:
 	_box(self, Vector3(420, 0.08, 9), Vector3(0, 0.06, 0), road_mat)
 	_box(self, Vector3(9, 0.08, 520), Vector3(-210, 0.06, 60), road_mat)
 	_box(self, Vector3(520, 0.08, 9), Vector3(0, 0.06, 430), road_mat)
-	var line_mat := _mat(Color(0.34, 0.40, 0.47), 0.22, 0.0)
+	var line_mat := _mat(Color(0.34, 0.40, 0.47), 0.22, 0.0).duplicate() as StandardMaterial3D
 	line_mat.metallic_specular = 0.9
 	_box(self, Vector3(1.1, 0.09, 420), Vector3(38.2, 0.07, 0), line_mat)
 	_box(self, Vector3(1.1, 0.09, 420), Vector3(41.8, 0.07, 0), line_mat)
-	var bank_mat := _mat(Color(0.82, 0.87, 0.94), 0.72)
+	var bank_mat := _mat(Color(0.82, 0.87, 0.94), 0.72).duplicate() as StandardMaterial3D
 	bank_mat.albedo_texture = _tex("res://assets/textures/snow_02_diff_1k.jpg")
 	if bank_mat.albedo_texture == null:
 		bank_mat.albedo_texture = _noise_texture(0.08, 0.28)
@@ -1271,7 +1346,7 @@ func _build_roads() -> void:
 	ice.mesh = ice_mesh
 	ice.position = Vector3(-370, -3.55, 60)
 	ice.scale = Vector3(1.0, 1.0, 1.22)
-	var ice_mat := _mat(Color(0.58, 0.73, 0.82), 0.10, 0.0)
+	var ice_mat := _mat(Color(0.58, 0.73, 0.82), 0.10, 0.0).duplicate() as StandardMaterial3D
 	ice_mat.metallic_specular = 1.0
 	ice.material_override = ice_mat
 	add_child(ice)
@@ -1290,7 +1365,7 @@ func _build_roads() -> void:
 
 func _build_lamps() -> void:
 	var pole := _mat(Color(0.12, 0.13, 0.14), 0.7, 0.4)
-	var bulb := _mat(Color(1, 0.85, 0.58), 0.3)
+	var bulb := _mat(Color(1, 0.85, 0.58), 0.3).duplicate() as StandardMaterial3D
 	bulb.emission_enabled = true
 	bulb.emission = Color(1, 0.72, 0.36)
 	bulb.emission_energy_multiplier = 2.6
@@ -1334,13 +1409,15 @@ func _build_snow() -> void:
 	particles.process_material = pm
 	var quad := QuadMesh.new()
 	quad.size = Vector2(0.055, 0.055)
-	var qm := _mat(Color(1, 1, 1, 0.55), 1.0)
+	var qm := _mat(Color(1, 1, 1, 0.55), 1.0).duplicate() as StandardMaterial3D
 	qm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	qm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	qm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 	quad.material = qm
 	particles.draw_pass_1 = quad
+	particles.local_coords = false
 	particles.position = Vector3(40, 34, 205)
+	snow_particles = particles
 	add_child(particles)
 
 func _build_hud() -> void:
@@ -1431,7 +1508,7 @@ func _build_hud() -> void:
 
 
 func _build_challenges() -> void:
-	var gold := _mat(Color(1.0, 0.77, 0.34), 0.32, 1.0)
+	var gold := _mat(Color(1.0, 0.77, 0.34), 0.32, 1.0).duplicate() as StandardMaterial3D
 	gold.emission_enabled = true
 	gold.emission = Color(0.85, 0.62, 0.20)
 	gold.emission_energy_multiplier = 0.9
@@ -1447,6 +1524,7 @@ func _load_save() -> void:
 		var parsed = JSON.parse_string(FileAccess.get_file_as_string("user://save.json"))
 		if parsed is Dictionary:
 			save_data = parsed
+	paint_index = int(save_data.get("paint", 0)) % paint_colors.size()
 
 func _persist() -> void:
 	var f := FileAccess.open("user://save.json", FileAccess.WRITE)
@@ -1490,7 +1568,10 @@ func _update_time_of_day(delta: float) -> void:
 	if pano_ref:
 		pano_ref.energy_multiplier = lerpf(1.15, 0.28, night)
 	for lamp in lamp_lights:
-		(lamp as OmniLight3D).light_energy = 0.12 + night * 1.6
+		var omni := lamp as OmniLight3D
+		var near_car: bool = car != null and omni.global_position.distance_squared_to(car.global_position) < 260.0 * 260.0
+		omni.visible = night > 0.04 and near_car
+		omni.light_energy = 0.12 + night * 1.6
 	for spot in headlights:
 		(spot as SpotLight3D).light_energy = 0.65 + night * 2.4
 	if home_beacon:
@@ -1560,7 +1641,7 @@ func _build_backdrop() -> void:
 		add_child(pmmi)
 	# Roadside chalets: density along main street, skip spawn/home sightline.
 	var palette := [Color(0.42,0.30,0.20), Color(0.55,0.42,0.30), Color(0.38,0.30,0.24), Color(0.62,0.52,0.40)]
-	var win := _mat(Color(1, 0.79, 0.47), 0.4)
+	var win := _mat(Color(1, 0.79, 0.47), 0.4).duplicate() as StandardMaterial3D
 	win.emission_enabled = true
 	win.emission = Color(1, 0.62, 0.24)
 	win.emission_energy_multiplier = 1.7
@@ -1574,7 +1655,7 @@ func _build_backdrop() -> void:
 		house.position = Vector3(40.0 + side * 21.0, 0, float(z))
 		house.rotation.y = -side * PI / 2.0
 		add_child(house)
-		var wall := _mat(palette[idx % palette.size()], 0.72)
+		var wall := _mat(palette[idx % palette.size()], 0.72).duplicate() as StandardMaterial3D
 		var wood_tex := _tex("res://assets/textures/wood_wall_diff_1k.jpg")
 		if wood_tex:
 			wall.albedo_texture = wood_tex
@@ -1622,7 +1703,7 @@ func _build_home() -> void:
 	var home := Node3D.new()
 	home.position = Vector3(82, 0, 232)
 	add_child(home)
-	var wood := _mat(Color(0.42, 0.30, 0.20), 0.70)
+	var wood := _mat(Color(0.42, 0.30, 0.20), 0.70).duplicate() as StandardMaterial3D
 	var wood_tex := _tex("res://assets/textures/wood_wall_diff_1k.jpg")
 	if wood_tex:
 		wood.albedo_texture = wood_tex
@@ -1632,12 +1713,12 @@ func _build_home() -> void:
 	wood.uv1_scale = Vector3(2.5, 1.6, 1)
 	var stone := _mat(Color(0.52, 0.50, 0.47), 0.82)
 	var snow_mat := _mat(Color(0.88, 0.91, 0.96), 0.72)
-	var win := _mat(Color(1, 0.79, 0.47), 0.4)
+	var win := _mat(Color(1, 0.79, 0.47), 0.4).duplicate() as StandardMaterial3D
 	win.emission_enabled = true
 	win.emission = Color(1, 0.62, 0.24)
 	win.emission_energy_multiplier = 2.0
 	# Driveway from main road (x=40) through fence gap to garage west door.
-	var drive_mat := _mat(Color(0.50, 0.56, 0.63), 0.45)
+	var drive_mat := _mat(Color(0.50, 0.56, 0.63), 0.45).duplicate() as StandardMaterial3D
 	drive_mat.albedo_texture = _tex("res://assets/textures/asphalt_snow_diff_1k.jpg")
 	if drive_mat.albedo_texture == null:
 		drive_mat.albedo_texture = _noise_texture(0.06, 0.30)
@@ -1665,7 +1746,7 @@ func _build_home() -> void:
 	prism.size = Vector3(12.4, 3.6, 11.4)
 	roof_mi.mesh = prism
 	roof_mi.position = Vector3(0, 8.4, 0)
-	var roof_mat := _mat(Color(0.30, 0.23, 0.18), 0.9)
+	var roof_mat := _mat(Color(0.30, 0.23, 0.18), 0.9).duplicate() as StandardMaterial3D
 	roof_mat.albedo_texture = _tex("res://assets/textures/roof_diff_1k.jpg")
 	if roof_mat.albedo_texture == null:
 		roof_mat.albedo_texture = _noise_texture(0.08, 0.42)
@@ -1823,7 +1904,7 @@ func _build_village_pines() -> void:
 	_scatter_pines(transforms, true)
 
 func _build_collectibles() -> void:
-	var gold := _mat(Color(1.0, 0.77, 0.34), 0.32, 1.0)
+	var gold := _mat(Color(1.0, 0.77, 0.34), 0.32, 1.0).duplicate() as StandardMaterial3D
 	gold.emission_enabled = true
 	gold.emission = Color(0.85, 0.62, 0.20)
 	gold.emission_energy_multiplier = 1.2
@@ -1879,7 +1960,7 @@ func _build_mountains() -> void:
 
 func _build_parked_cars() -> void:
 	var colors := [Color(0.62, 0.16, 0.14), Color(0.14, 0.28, 0.42), Color(0.16, 0.34, 0.26), Color(0.85, 0.62, 0.20), Color(0.30, 0.30, 0.32)]
-	var glass := _mat(Color(0.05, 0.08, 0.10), 0.08)
+	var glass := _mat(Color(0.05, 0.08, 0.10), 0.08).duplicate() as StandardMaterial3D
 	var tyre := _mat(Color(0.12, 0.13, 0.14), 0.70)
 	# CC0 fictional rally glbs (kayquer, CC0-1.0) if downloaded, else boxes.
 	var glb_paths := ["res://assets/models/rally_hatchback_agata.glb", "res://assets/models/rally_pickup_chapadao.glb", "res://assets/models/rally_sedan_candeia.glb"]
@@ -1899,7 +1980,7 @@ func _build_parked_cars() -> void:
 			_solid(car_node, Vector3(1.9, 1.5, 4.4), Vector3(0, 0.75, 0))
 			_contact_ao(car_node, Vector3(0, 0.05, 0), 2.6, 0.30)
 			continue
-		var paint := _mat(colors[i % colors.size()], 0.32, 0.75)
+		var paint := _mat(colors[i % colors.size()], 0.32, 0.75).duplicate() as StandardMaterial3D
 		paint.clearcoat_enabled = true
 		paint.clearcoat = 1.0
 		paint.clearcoat_roughness = 0.06
