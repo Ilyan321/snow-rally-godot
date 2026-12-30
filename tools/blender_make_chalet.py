@@ -23,24 +23,25 @@ def material(name, color, roughness=0.85, metallic=0.0, emission=None, emission_
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     bsdf = m.node_tree.nodes["Principled BSDF"]
-    bsdf.inputs["Base Color"].default_value = (*color, 1.0)
+    lin = tuple(c ** 2.2 for c in color)  # author colours are sRGB
+    bsdf.inputs["Base Color"].default_value = (*lin, 1.0)
     bsdf.inputs["Roughness"].default_value = roughness
     bsdf.inputs["Metallic"].default_value = metallic
     if emission is not None:
-        bsdf.inputs["Emission Color"].default_value = (*emission, 1.0)
+        bsdf.inputs["Emission Color"].default_value = (*(c ** 2.2 for c in emission), 1.0)
         bsdf.inputs["Emission Strength"].default_value = emission_strength
     return m
 
 
-STONE = material("stone", (0.42, 0.41, 0.39), 0.95)
-TIMBER = material("timber", (0.36, 0.25, 0.17), 0.70)
-TIMBER_DARK = material("timber_dark", (0.24, 0.16, 0.10), 0.72)
+STONE = material("stone", (0.62, 0.61, 0.58), 0.95)
+TIMBER = material("timber", (0.58, 0.42, 0.29), 0.70)
+TIMBER_DARK = material("timber_dark", (0.40, 0.28, 0.19), 0.72)
 TRIM = material("trim", (0.88, 0.85, 0.78), 0.85)
-ROOF = material("roof", (0.26, 0.20, 0.16), 0.90)
+ROOF = material("roof", (0.44, 0.35, 0.28), 0.90)
 SNOW = material("snow", (0.86, 0.90, 0.96), 0.72)
 GLASS = material("window_warm", (1.0, 0.72, 0.38), 0.08,
                  emission=(1.0, 0.58, 0.22), emission_strength=2.2)
-DOOR = material("door", (0.16, 0.11, 0.08), 0.80)
+DOOR = material("door", (0.30, 0.21, 0.15), 0.80)
 
 
 def box(name, size, loc, mat, bevel=0.03, rot_z=0.0):
@@ -106,8 +107,8 @@ slope = math.atan2(3.4, 5.5)
 slope_len = math.hypot(5.5, 3.4) + 0.3
 for side in (-1, 1):
     slab = box("roof_snow", (slope_len, 13.1, 0.22),
-               (side * 2.72, 0, 6.7 + 1.72), SNOW, 0.06)
-    slab.rotation_euler.y = -side * slope
+               (side * 2.72, 0, 8.52), SNOW, 0.06)
+    slab.rotation_euler.y = side * slope
 box("ridge_snow", (1.5, 13.1, 0.35), (0, 0, 10.18), SNOW, 0.08)
 box("chimney", (0.9, 0.9, 2.4), (2.6, -2.5, 9.6), STONE, 0.03)
 box("chimney_cap", (1.15, 1.15, 0.22), (2.6, -2.5, 10.85), SNOW, 0.03)
