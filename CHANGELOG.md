@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-30 realism loop batch 1: pine system + density
+- Merged-geometry pine (5 drooping jittered layers, vertex-colour snow
+  dusting, 3 variants) instanced with MultiMesh: forest 700->950 trees,
+  village pines 64->110, tree draw calls ~7,600 -> 6. Trunk collision kept.
+- tools/blender_make_chalet.py: own chalet model generator for next batch.
+- Verified Godot 4.3 headless: exit 0, 0 script errors. FPS/screenshot
+  gate is Ilyan's run (Intel UHD).
+
 - Phases 0-8: world, village, forest, roads, lamps, snow, SUV, physics, minimap, challenges, home/garage/save
 - Phase 9.1-9.12: procedural noise, normals, roughness, SSAO/SSIL, HDRI probes, soft shadows, lake ice, SSS, particles, volumetric, motion feel, colour grade
 - Surgical: house palette/trim/balcony, church, sign, car detail, textures, village pines, engine audio, full map, export presets, quality keys, paint switching

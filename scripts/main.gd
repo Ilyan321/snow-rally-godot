@@ -388,65 +388,166 @@ func _build_village() -> void:
 		body.add_child(col)
 		house.add_child(body)
 
+
+# --- Pine system (loop batch 1): one merged ArrayMesh per variant, vertex
+# colours for bark/foliage/snow, instanced with MultiMesh. Replaces ~10
+# MeshInstances per tree (700 forest + 64 village) with 3 draw calls total,
+# which is the single biggest FPS win available on Intel UHD and lets us
+# raise density instead of cutting it.
+func _pine_mesh(seed_value: int) -> ArrayMesh:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_value
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var colors := PackedColorArray()
+	var uvs := PackedVector2Array()
+	var bark := Color(0.23, 0.16, 0.11)
+	var bark_dark := Color(0.15, 0.10, 0.07)
+	var needle_dark := Color(0.03, 0.10, 0.07)
+	var needle := Color(0.06, 0.19, 0.12)
+	var needle_tip := Color(0.12, 0.28, 0.17)
+	var snow := Color(0.84, 0.88, 0.94)
+	# Trunk: tapered 7-sided prism with slight lean.
+	var lean := rng.randf_range(-0.12, 0.12)
+	var seg := 7
+	for i in seg:
+		var a0 := TAU * float(i) / seg
+		var a1 := TAU * float(i + 1) / seg
+		var b0 := Vector3(cos(a0) * 0.42, 0.0, sin(a0) * 0.42)
+		var b1 := Vector3(cos(a1) * 0.42, 0.0, sin(a1) * 0.42)
+		var t0 := Vector3(cos(a0) * 0.16 + lean, 4.6, sin(a0) * 0.16)
+		var t1 := Vector3(cos(a1) * 0.16 + lean, 4.6, sin(a1) * 0.16)
+		var n: Vector3 = (b1 - b0).cross(t0 - b0).normalized()
+		for v in [b0, b1, t1, b0, t1, t0]:
+			verts.append(v)
+			normals.append(n)
+			colors.append(bark if i % 2 == 0 else bark_dark)
+			uvs.append(Vector2(v.x, v.y * 0.25))
+	# Foliage: 5 drooping skirt layers. Each layer is a jittered cone frustum;
+	# rim vertices sag and vary in radius so silhouette is irregular, top
+	# vertices get snow-dusted vertex colour, underside stays near-black green.
+	var layers := 5
+	for layer in layers:
+		var f := float(layer) / float(layers - 1)
+		var y_base := 2.6 + layer * 1.85
+		var r_base := lerpf(3.1, 0.85, pow(f, 0.8))
+		var y_top := y_base + lerpf(2.6, 1.7, f)
+		var r_top := r_base * 0.34
+		var radial := 13
+		var phase := rng.randf() * TAU
+		var rim: Array = []
+		var top: Array = []
+		for i in radial + 1:
+			var a := phase + TAU * float(i % radial) / radial
+			var jitter := 1.0 + rng.randf_range(-0.16, 0.16)
+			var sag := rng.randf_range(0.0, 0.55)
+			rim.append(Vector3(cos(a) * r_base * jitter + lean * f, y_base - sag, sin(a) * r_base * jitter))
+			top.append(Vector3(cos(a) * r_top + lean * f, y_top, sin(a) * r_top))
+		for i in radial:
+			var quad := [rim[i], rim[i + 1], top[i + 1], rim[i], top[i + 1], top[i]]
+			var n2: Vector3 = (rim[i + 1] - rim[i]).cross(top[i] - rim[i]).normalized()
+			var snow_amt := clampf(rng.randf_range(-0.25, 0.75) + f * 0.35, 0.0, 0.8)
+			var cols := [needle_dark, needle_dark, needle_tip.lerp(snow, snow_amt), needle_dark, needle_tip.lerp(snow, snow_amt), needle.lerp(snow, snow_amt * 0.7)]
+			for k in 6:
+				verts.append(quad[k])
+				normals.append(n2)
+				colors.append(cols[k])
+				uvs.append(Vector2(float(i) / radial * 3.0, f * 2.0))
+	# Snowy tip spike.
+	var tip_y := 2.6 + 4 * 1.85 + 2.3
+	for i in 9:
+		var a0 := TAU * float(i) / 9.0
+		var a1 := TAU * float(i + 1) / 9.0
+		var b0 := Vector3(cos(a0) * 0.55 + lean, tip_y - 1.5, sin(a0) * 0.55)
+		var b1 := Vector3(cos(a1) * 0.55 + lean, tip_y - 1.5, sin(a1) * 0.55)
+		var apex := Vector3(lean, tip_y, 0)
+		var n3: Vector3 = (b1 - b0).cross(apex - b0).normalized()
+		for v in [b0, b1, apex]:
+			verts.append(v)
+			normals.append(n3)
+			colors.append(needle_tip.lerp(snow, 0.55))
+			uvs.append(Vector2(0.5, 1.0))
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+func _pine_material() -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.vertex_color_use_as_albedo = true
+	m.albedo_texture = _noise_texture(0.16, 0.35)
+	m.roughness = 0.92
+	m.metallic = 0.0
+	return m
+
+# Scatter pines as 3 MultiMesh variants. transforms: Array of Transform3D.
+# One shared StaticBody holds all trunk colliders.
+func _scatter_pines(transforms: Array, collide: bool) -> void:
+	var mat := _pine_material()
+	var variants := 3
+	var buckets: Array = [[], [], []]
+	for i in transforms.size():
+		buckets[i % variants].append(transforms[i])
+	for v in variants:
+		var list: Array = buckets[v]
+		if list.is_empty():
+			continue
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_colors = true
+		var mesh := _pine_mesh(1000 + v * 137)
+		mesh.surface_set_material(0, mat)
+		mm.mesh = mesh
+		mm.instance_count = list.size()
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 500 + v
+		for i in list.size():
+			mm.set_instance_transform(i, list[i])
+			var tint := rng.randf_range(0.82, 1.08)
+			mm.set_instance_color(i, Color(tint, tint * rng.randf_range(0.95, 1.05), tint * rng.randf_range(0.9, 1.02)))
+		var mmi := MultiMeshInstance3D.new()
+		mmi.multimesh = mm
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		add_child(mmi)
+	if collide:
+		var body := StaticBody3D.new()
+		body.physics_material_override = PhysicsMaterial.new()
+		body.physics_material_override.friction = 0.9
+		body.physics_material_override.bounce = 0.05
+		for t in transforms:
+			var col := CollisionShape3D.new()
+			var shape := CylinderShape3D.new()
+			var sc: float = t.basis.get_scale().x
+			shape.radius = 0.45 * sc
+			shape.height = 3.6 * sc
+			col.shape = shape
+			col.position = t.origin + Vector3(0, 1.8 * sc, 0)
+			body.add_child(col)
+		add_child(body)
+
+func _pine_transform(pos: Vector3, sc: float, rot_y: float, squash := 1.0) -> Transform3D:
+	var basis := Basis(Vector3.UP, rot_y).scaled(Vector3(sc, sc * squash, sc))
+	return Transform3D(basis, pos)
+
 func _build_forest() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7
-	var pine := _mat(Color(0.05, 0.16, 0.11), 0.90)
-	var pine2 := _mat(Color(0.08, 0.20, 0.13), 0.90)
-	var pine_snow := _mat(Color(0.86, 0.90, 0.96), 0.72)
-	var trunk := _mat(Color(0.29, 0.22, 0.17), 1.0)
-	for i in 700:
+	var transforms: Array = []
+	# 950 forest pines (was 700 individual trees): MultiMesh makes density
+	# nearly free, so the forest reads as a forest, not scattered cones.
+	for i in 950:
 		var angle := rng.randf() * TAU
 		var radius := sqrt(rng.randf()) * 235.0
 		var x := 390.0 + cos(angle) * radius
 		var z := 170.0 + sin(angle) * radius
-		var s := 0.85 + rng.randf() * 1.15
-		var tree := Node3D.new()
-		tree.position = Vector3(x, _height(x, z), z)
-		add_child(tree)
-		var t := MeshInstance3D.new()
-		var cyl := CylinderMesh.new()
-		cyl.top_radius = 0.3 * s
-		cyl.bottom_radius = 0.45 * s
-		cyl.height = 3.2 * s
-		t.mesh = cyl
-		t.position.y = 1.6 * s
-		t.material_override = trunk
-		tree.add_child(t)
-		_solid_cyl(tree, 0.48 * s, 3.4 * s, Vector3(0, 1.7 * s, 0))
-		tree.rotation.y = rng.randf() * TAU
-		for layer in 4:
-			var cone := MeshInstance3D.new()
-			var cm := CylinderMesh.new()
-			cm.top_radius = 0.05
-			cm.bottom_radius = (2.7 - layer * 0.55) * s
-			cm.height = 4.4 * s
-			cm.radial_segments = 11
-			cone.mesh = cm
-			cone.position.y = (4.3 + layer * 1.95) * s
-			cone.rotation.y = rng.randf() * TAU
-			cone.material_override = pine2 if rng.randf() < 0.4 else pine
-			tree.add_child(cone)
-			var disc := MeshInstance3D.new()
-			var dm := SphereMesh.new()
-			dm.radius = (2.45 - layer * 0.5) * s
-			dm.height = 0.8 * s
-			dm.radial_segments = 11
-			dm.rings = 5
-			disc.mesh = dm
-			disc.position.y = (3.5 + layer * 1.95) * s
-			disc.material_override = cone.material_override
-			tree.add_child(disc)
-		var cap := MeshInstance3D.new()
-		var cap_mesh := CylinderMesh.new()
-		cap_mesh.top_radius = 0.04
-		cap_mesh.bottom_radius = 0.55 * s
-		cap_mesh.height = 1.5 * s
-		cap_mesh.radial_segments = 11
-		cap.mesh = cap_mesh
-		cap.position.y = 12.3 * s
-		cap.material_override = pine_snow
-		tree.add_child(cap)
+		var s := rng.randf_range(0.8, 1.9)
+		transforms.append(_pine_transform(Vector3(x, _height(x, z) - 0.15, z), s, rng.randf() * TAU, rng.randf_range(0.85, 1.25)))
+	_scatter_pines(transforms, true)
 
 # Smooth lofted body: superellipse cross-sections swept along Z, averaged
 # vertex normals so light flows (no flat box faces). Station = [z, half_w, y_bot, y_top]
@@ -1710,63 +1811,16 @@ func make_particles(parent: Node3D, pos: Vector3, amount: int, lifetime: float, 
 
 
 func _build_village_pines() -> void:
-	var trunk := _mat(Color(0.28, 0.19, 0.12), 1.0)
-	var pine := _mat(Color(0.05, 0.17, 0.11), 0.90)
-	pine.albedo_texture = _noise_texture(0.14, 0.45)
-	var snow_cap := _mat(Color(0.86, 0.90, 0.96), 0.72)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 123
-	for i in 64:
+	var transforms: Array = []
+	for i in 110:
 		var side := -1.0 if i % 2 == 0 else 1.0
 		var x := 40.0 + side * rng.randf_range(17.0, 95.0)
 		var z := rng.randf_range(-210.0, 250.0)
-		var tree := Node3D.new()
-		tree.position = Vector3(x, 0, z)
-		var sc := rng.randf_range(0.75, 1.35)
-		tree.scale = Vector3.ONE * sc
-		add_child(tree)
-		var t := MeshInstance3D.new()
-		var cyl := CylinderMesh.new()
-		cyl.top_radius = 0.22
-		cyl.bottom_radius = 0.38
-		cyl.height = 3.4
-		t.mesh = cyl
-		t.position.y = 1.7
-		t.material_override = trunk
-		tree.add_child(t)
-		_solid_cyl(tree, 0.42, 3.6, Vector3(0, 1.8, 0))
-		for layer in 4:
-			var cone := MeshInstance3D.new()
-			var cm := CylinderMesh.new()
-			cm.top_radius = 0.06
-			cm.bottom_radius = 2.7 - layer * 0.55
-			cm.height = 4.2
-			cm.radial_segments = 11
-			cone.mesh = cm
-			cone.position.y = 4.4 + layer * 1.85
-			cone.material_override = pine
-			tree.add_child(cone)
-			var branch := MeshInstance3D.new()
-			var bs := SphereMesh.new()
-			bs.radius = 2.35 - layer * 0.48
-			bs.height = 0.85
-			bs.radial_segments = 11
-			bs.rings = 5
-			branch.mesh = bs
-			branch.position.y = 3.55 + layer * 1.85
-			branch.material_override = pine
-			tree.add_child(branch)
-		var vcap := MeshInstance3D.new()
-		var vcap_mesh := CylinderMesh.new()
-		vcap_mesh.top_radius = 0.04
-		vcap_mesh.bottom_radius = 0.5
-		vcap_mesh.height = 1.4
-		vcap_mesh.radial_segments = 11
-		vcap.mesh = vcap_mesh
-		vcap.position.y = 11.2
-		vcap.material_override = snow_cap
-		tree.add_child(vcap)
-
+		var sc := rng.randf_range(0.7, 1.45)
+		transforms.append(_pine_transform(Vector3(x, -0.15, z), sc, rng.randf() * TAU, rng.randf_range(0.85, 1.2)))
+	_scatter_pines(transforms, true)
 
 func _build_collectibles() -> void:
 	var gold := _mat(Color(1.0, 0.77, 0.34), 0.32, 1.0)
