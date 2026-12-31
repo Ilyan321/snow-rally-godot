@@ -54,6 +54,14 @@ var _side_test := false
 # system (was hard square quads), colour-ramp fade + scale-curve growth.
 var _soft_sprite: ImageTexture
 var _spray_test := false
+# Batch 9 surface physics: per-wheel grip by surface (packed road /
+# shoulder / deep snow / lake+river ice), tyre choice modifies it,
+# deep snow drags, R resets to the nearest road. State below is the
+# car-centre surface for HUD/spray plus the mean deep-snow factor
+# across the four wheels for drag; no new draw calls.
+var _surface_name := "Packed road"
+var _spray_surface := 0.45
+var _deep_factor := 0.0
 
 func _ready() -> void:
 	_build_environment()
@@ -145,6 +153,12 @@ func _ready() -> void:
 	camera.global_position = Vector3(40, 4.2, 216)
 	add_child(camera)
 	print("Snow Rally camera mode ", camera_mode, " interior ", interior_source)
+	# Batch 9: verify surface classification numerically at known
+	# points (like batch 6 road_grade), grip for the saved tyre.
+	var check_tyre := str(save_data.get("tyres", "snow"))
+	for check in [["road_centre", Vector2(40, 205)], ["shoulder", Vector2(54, 205)], ["deep_snow", Vector2(140, 300)], ["lake_ice", Vector2(-370, 60)], ["river_ice", Vector2(410, 395)]]:
+		var s := _surface_at(check[1], check_tyre)
+		print("surface_check ", check[0], " tyre=", check_tyre, " name=", s["name"], " grip=", snappedf(float(s["grip"]), 0.01), " deep=", snappedf(float(s["deep"]), 0.01), " spray=", snappedf(float(s["spray"]), 0.01))
 
 func _noise_texture(freq: float, contrast: float = 0.55) -> NoiseTexture2D:
 	var key := "%.4f|%.3f" % [freq, contrast]
@@ -380,11 +394,56 @@ const _ROAD_CORRIDORS := [
 ]
 const _RIVER_A := Vector2(240, 570)
 const _RIVER_B := Vector2(580, 220)
+# Batch 9 tyre grip by surface. Road column keeps the batch 2 values
+# exactly so packed-road feel does not regress; off-road the choice
+# matters: snow tyres bite deepest in powder, studded own the ice,
+# ice tyres are second on ice but helpless in deep snow, all-terrain
+# is the compromise everywhere and best nowhere.
+const _TYRE_GRIP := {
+	"snow": {"road": 2.6, "deep": 2.05, "ice": 1.05},
+	"ice": {"road": 2.85, "deep": 1.55, "ice": 1.85},
+	"studded": {"road": 3.05, "deep": 1.85, "ice": 2.45},
+	"allterrain": {"road": 2.45, "deep": 1.90, "ice": 1.25},
+}
 
 func _seg_dist(p: Vector2, a: Vector2, b: Vector2) -> float:
 	var ab := b - a
 	var t := clampf((p - a).dot(ab) / ab.length_squared(), 0.0, 1.0)
 	return p.distance_to(a + ab * t)
+
+# Classify a ground point into blended surface weights so grip never
+# pops at an edge: packed road full within 7 m of a corridor centre,
+# shoulder blend out to 24 m, deep snow beyond; lake ice inside
+# r=170 fading to the r=190 shoreline, river ice within 9 m fading
+# to 16 m. Road wins over ice where a corridor crosses the lake
+# circle (west road), ice only takes the non-road share. Returns the
+# blended grip for the tyre, deep-snow factor (drag), spray factor
+# (batch 8 values, now blended) and the HUD name.
+func _surface_at(p: Vector2, tyre: String) -> Dictionary:
+	var road_d := 1e9
+	for seg in _ROAD_CORRIDORS:
+		road_d = minf(road_d, _seg_dist(p, seg[0], seg[1]))
+	var lake_w := 1.0 - smoothstep(170.0, 190.0, p.distance_to(Vector2(-370, 60)))
+	var river_w := 1.0 - smoothstep(9.0, 16.0, _seg_dist(p, _RIVER_A, _RIVER_B))
+	var road_w := 1.0 - smoothstep(7.0, 24.0, road_d)
+	var rest := 1.0 - road_w
+	var ice_w := rest * maxf(lake_w, river_w)
+	var deep_w := rest - ice_w
+	var table: Dictionary = _TYRE_GRIP.get(tyre, _TYRE_GRIP["snow"])
+	var grip := road_w * float(table["road"]) + deep_w * float(table["deep"]) + ice_w * float(table["ice"])
+	var surf_name := "Deep snow"
+	if ice_w >= road_w and ice_w >= deep_w and ice_w > 0.0:
+		surf_name = "Lake ice" if lake_w >= river_w else "River ice"
+	elif road_w >= 0.75:
+		surf_name = "Packed road"
+	elif road_w >= 0.2:
+		surf_name = "Shoulder"
+	return {
+		"grip": grip,
+		"deep": deep_w,
+		"spray": road_w * 0.45 + deep_w * 1.0 + ice_w * 0.18,
+		"name": surf_name,
+	}
 
 func _height(x: float, z: float) -> float:
 	if _terrain_noise == null:
@@ -1412,13 +1471,41 @@ func _physics_process(delta: float) -> void:
 		car.apply_central_force(-car.linear_velocity.normalized() * 2100.0)
 	if throttle == 0.0 and speed > 2.0:
 		car.brake = maxf(car.brake, clampf(speed * 0.55, 4.0, 18.0))
-	# Handbrake: rear grip drops for controlled slide, front keeps bite.
-	var tyre_grip := {"snow": 2.6, "ice": 2.85, "studded": 3.05, "allterrain": 2.45}
-	var base_grip: float = tyre_grip.get(str(save_data.get("tyres", "snow")), 2.6)
+	# Batch 9 surface grip: each wheel classified at its own contact
+	# XZ (mount XZ; suspension travel is vertical), so a car straddling
+	# the road edge genuinely has two wheels biting and two skating.
+	# Friction eases toward the surface target (no pop crossing an
+	# edge); handbrake multiplies rear grip by 0.44 (the old absolute
+	# 1.15 on snow tyres/road) so it still drops grip on ice instead
+	# of raising it, and bites faster than a surface change.
+	var tyre_name := str(save_data.get("tyres", "snow"))
+	var handbrake := Input.is_key_pressed(KEY_SPACE)
+	var deep_sum := 0.0
+	var wheel_count := 0
 	for wheel in car.get_children():
 		if wheel is VehicleWheel3D:
+			var surf := _surface_at(Vector2(wheel.global_position.x, wheel.global_position.z), tyre_name)
+			deep_sum += float(surf["deep"])
+			wheel_count += 1
 			var rear: bool = wheel.position.z < 0.0
-			wheel.wheel_friction_slip = 1.15 if (rear and Input.is_key_pressed(KEY_SPACE)) else base_grip
+			var target_grip := float(surf["grip"])
+			if rear and handbrake:
+				target_grip *= 0.44
+			var rate := 14.0 if (rear and handbrake) else 5.0
+			wheel.wheel_friction_slip = lerpf(wheel.wheel_friction_slip, target_grip, 1.0 - exp(-rate * delta))
+	_deep_factor = deep_sum / maxf(float(wheel_count), 1.0)
+	var centre_surf := _surface_at(Vector2(car.global_position.x, car.global_position.z), tyre_name)
+	_surface_name = str(centre_surf["name"])
+	_spray_surface = float(centre_surf["spray"])
+	# Deep snow bogs the car: drag opposing horizontal velocity,
+	# scaled by how much deep snow the wheels are in. Capped and
+	# faded at crawl speed so it can always climb back to the road;
+	# zero on road and ice.
+	var hvel := Vector3(car.linear_velocity.x, 0.0, car.linear_velocity.z)
+	var hspeed := hvel.length()
+	if _deep_factor > 0.01 and hspeed > 0.1:
+		var drag := _deep_factor * minf(900.0 + 240.0 * hspeed, 5200.0) * clampf(hspeed / 1.5, 0.0, 1.0)
+		car.apply_central_force(-hvel / hspeed * drag)
 	if Input.is_key_pressed(KEY_E) and challenge_time < 0.0:
 		for def in challenge_defs():
 			if car.global_position.distance_to(def["start"]) < 30.0:
@@ -1495,10 +1582,44 @@ func _physics_process(delta: float) -> void:
 			_persist()
 			if garage_label:
 				garage_label.text = "Bought Kestrel Hatch R"
-	if Input.is_key_pressed(KEY_R):
+	if key_tapped(KEY_R):
+		_reset_to_road()
+
+# R: back on the nearest road, upright, heading along the corridor
+# whichever way the car was already pointing (no forced U-turn),
+# velocities zeroed. Spawn is only a fallback if no corridor exists.
+func _reset_to_road() -> void:
+	var p := Vector2(car.global_position.x, car.global_position.z)
+	var best_d := 1e18
+	var best_point := Vector2.ZERO
+	var best_dir := Vector2(0, 1)
+	for seg in _ROAD_CORRIDORS:
+		var a: Vector2 = seg[0]
+		var b: Vector2 = seg[1]
+		var ab := b - a
+		var t := clampf((p - a).dot(ab) / ab.length_squared(), 0.0, 1.0)
+		var point := a + ab * t
+		var d := p.distance_squared_to(point)
+		if d < best_d:
+			best_d = d
+			best_point = point
+			best_dir = ab.normalized()
+	if best_d >= 1e17:
 		car.global_position = Vector3(40, 1.2, 205)
-		car.linear_velocity = Vector3.ZERO
-		car.angular_velocity = Vector3.ZERO
+		car.rotation = Vector3.ZERO
+	else:
+		var forward_xz := Vector2(car.global_transform.basis.z.x, car.global_transform.basis.z.z)
+		if best_dir.dot(forward_xz) < 0.0:
+			best_dir = -best_dir
+		car.global_position = Vector3(best_point.x, _height(best_point.x, best_point.y) + 1.2, best_point.y)
+		# Car front is +Z; yaw theta gives forward (sin, 0, cos).
+		car.rotation = Vector3(0.0, atan2(best_dir.x, best_dir.y), 0.0)
+	car.linear_velocity = Vector3.ZERO
+	car.angular_velocity = Vector3.ZERO
+	steer = 0.0
+	throttle_smooth = 0.0
+	if garage_label:
+		garage_label.text = "Reset to road (R)"
 
 func _process(delta: float) -> void:
 	if not car or not camera:
@@ -1563,6 +1684,8 @@ func _process(delta: float) -> void:
 		camera.look_at(car.global_transform * look)
 	if speed_label:
 		speed_label.text = "%d km/h" % int(car.linear_velocity.length() * 3.6)
+	if surface_label and surface_label.text != _surface_name:
+		surface_label.text = _surface_name
 	if speed_blur:
 		(speed_blur.material as ShaderMaterial).set_shader_parameter("strength", clampf((speed_ms - 15.0) / 18.0, 0.0, 1.0) * (0.35 if camera_mode == 2 else 1.0))
 	_update_dynamic_resolution(delta)
@@ -1623,21 +1746,16 @@ func _process(delta: float) -> void:
 		snow_particles.global_position = car.global_position + Vector3(0, 30, 0)
 	# Batch 8 spray gating: speed rooster tail + drift slip + launch
 	# wheelspin, scaled by surface (packed road throws least, deep
-	# snow most, lake/river ice barely any). One corridor distance
-	# check per frame, no per-particle cost.
+	# snow most, lake/river ice barely any). Batch 9: the factor now
+	# comes from the same blended classification as grip (_surface_at
+	# at the car centre, computed in physics), so spray and grip
+	# change together at an edge instead of disagreeing.
 	var lateral := absf(car.global_transform.basis.x.dot(car.linear_velocity))
 	var spray_ratio := clampf((speed_ms - 3.5) / 16.0, 0.0, 1.0)
 	spray_ratio = maxf(spray_ratio, clampf((lateral - 2.0) / 7.0, 0.0, 1.0))
 	if absf(throttle_smooth) > 0.75 and speed_ms < 7.0:
 		spray_ratio = maxf(spray_ratio, 0.8)
-	var car_xz := Vector2(car.global_position.x, car.global_position.z)
-	var road_d := 1e9
-	for seg in _ROAD_CORRIDORS:
-		road_d = minf(road_d, _seg_dist(car_xz, seg[0], seg[1]))
-	var surface := lerpf(0.45, 1.0, smoothstep(7.0, 26.0, road_d))
-	if car_xz.distance_to(Vector2(-370, 60)) < 185.0 or _seg_dist(car_xz, _RIVER_A, _RIVER_B) < 13.0:
-		surface = 0.18
-	spray_ratio *= surface
+	spray_ratio *= _spray_surface
 	if _spray_test:
 		spray_ratio = 1.0
 	for emitter in spray_emitters:
@@ -1667,6 +1785,7 @@ func _process(delta: float) -> void:
 
 
 var speed_label: Label
+var surface_label: Label
 var save_data := {"name": "Ilyan", "level": 1, "xp": 0, "credits": 2500, "medals": {}}
 var garage_label: Label
 var engine_player: AudioStreamPlayer
@@ -2178,6 +2297,17 @@ func _build_hud() -> void:
 	speed_blur.material = blur_mat
 	layer.add_child(speed_blur)
 	layer.add_child(speed_label)
+	# Batch 9: surface readout tucked under the speedo, same left edge.
+	surface_label = Label.new()
+	surface_label.text = "Packed road"
+	surface_label.add_theme_font_size_override("font_size", 18)
+	surface_label.add_theme_color_override("font_color", Color(0.85, 0.80, 0.68))
+	surface_label.add_theme_color_override("font_shadow_color", Color(0.05, 0.06, 0.08, 0.85))
+	surface_label.add_theme_constant_override("shadow_offset_x", 2)
+	surface_label.add_theme_constant_override("shadow_offset_y", 2)
+	surface_label.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	surface_label.position = Vector2(-190, -42)
+	layer.add_child(surface_label)
 	fps_label = Label.new()
 	fps_label.text = "-- FPS  Q1"
 	fps_label.add_theme_font_size_override("font_size", 20)

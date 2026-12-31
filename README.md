@@ -8,7 +8,9 @@ Download Godot 4.3 Linux binary, then:
 Press Play / F5.
 
 ## Controls
-- WASD / arrows drive, Space handbrake, R reset
+- WASD / arrows drive, Space handbrake, R reset to nearest road
+- T cycle tyres (snow/ice/studded/all-terrain): grip differs on packed
+  road, deep snow and ice; surface shown under the speedo
 - H hazard lights
 - C camera: chase -> hood -> driver (first-person interior, wheel turns with steering)
 - E start challenge at gold flag

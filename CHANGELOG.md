@@ -1,5 +1,31 @@
 # Changelog
 
+## 2026-12-31 realism loop batch 9: surface physics
+- Grip is per wheel by surface now: packed road (within 7 m of a road
+  centre), shoulder blend out to 24 m, deep snow beyond, lake ice
+  (r<170, fading to the shoreline) and river ice. Weights blend with
+  smoothstep and friction eases over time, so crossing an edge never
+  pops; a car straddling the road edge has two wheels biting and two
+  skating. Road wins where the west road crosses the lake circle.
+- Tyres (T) modify grip per surface, road values unchanged from
+  batch 2: snow 2.6/2.05/1.05, ice 2.85/1.55/1.85, studded
+  3.05/1.85/2.45, all-terrain 2.45/1.90/1.25 (road/deep/ice). Ice is
+  properly slippery on snow tyres; studded own the ice, snow tyres
+  own the powder. Handbrake now multiplies rear grip (x0.44) so it
+  still drops grip on ice instead of raising it.
+- Deep snow bogs the car: drag opposing horizontal velocity scaled
+  by how many wheels are in deep snow, capped and faded at crawl
+  speed so it can always climb back out. No drag on road or ice.
+- R resets to the nearest road (was: teleport to spawn every frame
+  held), upright, heading along the road the way you were pointing.
+  Small surface readout under the speedo (Packed road / Shoulder /
+  Deep snow / Lake ice / River ice); spray factor now comes from the
+  same blended classification as grip.
+- Verified: Godot 4.3 headless (surface_check prints at road/
+  shoulder/deep/lake/river points) + software-render lake screenshot,
+  0 script errors. No new draw calls; ~30 segment-distance checks per
+  physics tick. FPS gate is Ilyan's run (Intel UHD).
+
 ## 2026-12-31 realism loop batch 8: spray, exhaust, smoke look
 - Particles stop being hard square quads: one shared procedural soft
   sprite (radial falloff, hash-broken edge) for spray, exhaust,
