@@ -1,5 +1,27 @@
 # Changelog
 
+## 2026-12-31 realism loop batch 6: terrain truth
+- True terrain normals + tangents computed from the height grid (was
+  PlaneMesh up-normals everywhere: slopes shaded flat, snow shader had
+  no tangent frame for its sastrugi perturbation).
+- Road corridors graded into _height: terrain under every road
+  centreline now sits at ribbon height (verified at startup,
+  road_grade_max_abs_h=0; south road terrain was up to ~18 m above its
+  ribbon). Feather widens with cut/fill depth so banks are gentle
+  slopes, not canyon walls. Main-street corridor extends north to the
+  pass sign and south past the roadside chalets; home driveway graded.
+- Quarry is now a terraced bowl (3.2 m benches, noise-jittered rings,
+  -12 m floor); frozen river channel carved SE with pale-ice vertex
+  colour, fading out on high ground so it never trenches the rim.
+- Slope-based rock: vertex-colour alpha carries the rock factor, snow
+  shader gives rock coarse grain, full roughness, no sparkle/SSS.
+  Curvature shading darkens hollows, lifts crests.
+- One cached FastNoiseLite (was a new allocation per _height call,
+  ~78k at startup). New --at=x,z,heading test hook for screenshots.
+- Verified: Godot 4.3 headless + software-render screenshots (spawn,
+  south road, quarry), 0 script errors. No new draw calls; terrain is
+  still one mesh. FPS gate is Ilyan's run (Intel UHD).
+
 ## 2026-12-31 realism loop batch 5: driver view + Blender interior
 - C cycles camera chase -> hood -> driver, persisted in save. Driver
   view is first-person from the right-hand seat with look-into-turn,

@@ -39,6 +39,9 @@ var interior_root: Node3D
 var steering_wheel: Node3D
 var interior_source := "none"
 var _wheel_test_deg := -999.0
+# Batch 6 terrain: one cached noise (was a new FastNoiseLite per _height
+# call, ~78k allocations at startup).
+var _terrain_noise: FastNoiseLite
 
 func _ready() -> void:
 	_build_environment()
@@ -103,6 +106,17 @@ func _ready() -> void:
 			camera_mode = {"chase": 0, "hood": 1, "driver": 2}.get(arg.trim_prefix("--cam="), camera_mode)
 		elif arg.begins_with("--wheel="):
 			_wheel_test_deg = float(arg.trim_prefix("--wheel="))
+		elif arg.begins_with("--at="):
+			# Screenshot/test hook: --at=x,z,heading_deg teleports the car.
+			var parts := arg.trim_prefix("--at=").split(",")
+			if parts.size() >= 2:
+				var ax := float(parts[0])
+				var az := float(parts[1])
+				car.global_position = Vector3(ax, _height(ax, az) + 2.0, az)
+				car.linear_velocity = Vector3.ZERO
+				car.angular_velocity = Vector3.ZERO
+				if parts.size() >= 3:
+					car.rotation.y = deg_to_rad(float(parts[2]))
 	camera = Camera3D.new()
 	camera.fov = 62.0
 	camera.near = 0.04
@@ -330,9 +344,32 @@ func _update_dynamic_resolution(delta: float) -> void:
 		_dyn_cooldown = 1.5
 		_frame_ema = 1.0 / 30.0  # re-measure at the new scale
 
+# Batch 6 terrain truth. _height is the single source for mesh, collision
+# and every prop base, so sculpting here grounds everything at once:
+# quarry terraces NW, frozen river channel SE, and road corridors graded
+# to y=0 so the flat road ribbons stop burying/floating past the village
+# flat (south road terrain was up to ~18 m above its ribbon). Corridor
+# feather 6.5-30 m makes cut/fill banks; slope rock colour sells them.
+const _ROAD_CORRIDORS := [
+	[Vector2(40, -320), Vector2(40, 410)],    # main street + pass/south track
+	[Vector2(-210, 0), Vector2(210, 0)],      # cross street
+	[Vector2(-210, -200), Vector2(-210, 320)], # west / lake road
+	[Vector2(-260, 430), Vector2(260, 430)],  # south shore road
+	[Vector2(40, 232), Vector2(90, 232)],     # home driveway
+]
+const _RIVER_A := Vector2(240, 570)
+const _RIVER_B := Vector2(580, 220)
+
+func _seg_dist(p: Vector2, a: Vector2, b: Vector2) -> float:
+	var ab := b - a
+	var t := clampf((p - a).dot(ab) / ab.length_squared(), 0.0, 1.0)
+	return p.distance_to(a + ab * t)
+
 func _height(x: float, z: float) -> float:
-	var n := FastNoiseLite.new()
-	n.frequency = 0.004
+	if _terrain_noise == null:
+		_terrain_noise = FastNoiseLite.new()
+		_terrain_noise.frequency = 0.004
+	var n := _terrain_noise
 	var h := n.get_noise_2d(x + 2500.0, z + 2500.0) * 7.0 + 7.0
 	var edge := maxf(absf(x), absf(z)) / 600.0
 	h += pow(clampf((edge - 0.55) / 0.45, 0.0, 1.0), 2.0) * 130.0
@@ -340,32 +377,99 @@ func _height(x: float, z: float) -> float:
 	h = lerpf(-4.0, h, clampf((lake - 190.0) / 90.0, 0.0, 1.0))
 	var village := Vector2(x, z).length()
 	h = lerpf(0.0, h, clampf((village - 150.0) / 90.0, 0.0, 1.0))
+	# Quarry: terraced bowl, ring radius jittered by noise so benches are
+	# not perfect circles. 3.2 m benches every ~28 m down to a -12 m floor.
+	var quarry := Vector2(x, z).distance_to(Vector2(-390, -360))
+	if quarry < 185.0:
+		var qd := quarry + n.get_noise_2d(x * 2.5 + 900.0, z * 2.5 - 700.0) * 11.0
+		var bench := -12.0 + floorf(maxf(qd, 0.0) / 28.0) * 3.2
+		var qw := 1.0 - smoothstep(120.0, 185.0, quarry)
+		h = lerpf(h, bench, qw)
+	# Frozen river channel SE: shallow carved line, pale ice in vertex colour.
+	var river := _seg_dist(Vector2(x, z), _RIVER_A, _RIVER_B)
+	if river < 46.0:
+		var rw := 1.0 - smoothstep(13.0, 46.0, river)
+		# Fade out on high ground so the channel never trenches the rim.
+		h = lerpf(h, minf(h, -2.6), rw * 0.9 * (1.0 - smoothstep(6.0, 14.0, h)))
+	# Road corridors last: grade wins over lake/quarry/river so ribbons,
+	# roadside chalets, signs and the driveway sit on the ground.
+	var p := Vector2(x, z)
+	for seg in _ROAD_CORRIDORS:
+		var d := _seg_dist(p, seg[0], seg[1])
+		# Feather widens with cut/fill depth so an 18 m bank spreads over
+		# ~70 m of gentle slope instead of a 24 m canyon wall.
+		var feather := 30.0 + minf(absf(h) * 2.4, 58.0)
+		if d < feather:
+			h = lerpf(h, 0.0, 1.0 - smoothstep(6.5, feather, d))
 	return h
 
 func _build_terrain() -> void:
+	# Batch 6: true normals + tangents from the height grid (was PlaneMesh
+	# up-normals everywhere, so slopes shaded flat and the snow shader had
+	# no tangent frame), slope-based rock in vertex colour (alpha = rock
+	# factor for the shader), curvature shading to ground hollows/crests.
 	var mesh := PlaneMesh.new()
 	mesh.size = Vector2(1200, 1200)
 	mesh.subdivide_width = 160
 	mesh.subdivide_depth = 160
 	var arrays := mesh.get_mesh_arrays()
 	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var side := int(round(sqrt(float(verts.size()))))  # PlaneMesh: subdivide+2 per side
+	var step := 1200.0 / float(side - 1)
+	var grid := {}
+	for i in verts.size():
+		var h := _height(verts[i].x, verts[i].z)
+		verts[i].y = h
+		grid[Vector2i(roundi((verts[i].x + 600.0) / step), roundi((verts[i].z + 600.0) / step))] = h
 	var colors := PackedColorArray()
 	colors.resize(verts.size())
+	var normals := PackedVector3Array()
+	normals.resize(verts.size())
+	var tangents := PackedFloat32Array()
+	tangents.resize(verts.size() * 4)
+	var max_slope := 0.0
 	for i in verts.size():
 		var x := verts[i].x
 		var z := verts[i].z
-		var h := _height(x, z)
-		verts[i].y = h
-		var slope := absf(_height(x + 6.0, z) - h) + absf(_height(x, z + 6.0) - h)
+		var h := verts[i].y
+		var gx := Vector2i(roundi((x + 600.0) / step), roundi((z + 600.0) / step))
+		var hl: float = grid.get(gx + Vector2i(-1, 0), h)
+		var hr: float = grid.get(gx + Vector2i(1, 0), h)
+		var hu: float = grid.get(gx + Vector2i(0, -1), h)
+		var hd: float = grid.get(gx + Vector2i(0, 1), h)
+		var dhdx := (hr - hl) / (2.0 * step)
+		var dhdz := (hd - hu) / (2.0 * step)
+		var normal := Vector3(-dhdx, 1.0, -dhdz).normalized()
+		normals[i] = normal
+		var tangent := Vector3(1.0, dhdx, 0.0).normalized()
+		tangents[i * 4] = tangent.x
+		tangents[i * 4 + 1] = tangent.y
+		tangents[i * 4 + 2] = tangent.z
+		tangents[i * 4 + 3] = 1.0
+		var grad := sqrt(dhdx * dhdx + dhdz * dhdz)
+		max_slope = maxf(max_slope, grad)
 		var c := Color(0.82, 0.86, 0.90)
 		if Vector2(x, z).distance_to(Vector2(390, 170)) < 235.0:
 			c = c.lerp(Color(0.72, 0.78, 0.74), 0.45)
-		if Vector2(x, z).distance_to(Vector2(-390, -360)) < 150.0:
-			c = c.lerp(Color(0.55, 0.50, 0.44), 0.65)
-		c = c.lerp(Color(0.36, 0.40, 0.46), clampf((slope - 2.2) / 7.0, 0.0, 0.85))
-		c = c.lerp(Color(0.62, 0.68, 0.76), clampf((h - 55.0) / 90.0, 0.0, 0.55))
+		var quarry_d := Vector2(x, z).distance_to(Vector2(-390, -360))
+		var quarry_w := 1.0 - smoothstep(95.0, 165.0, quarry_d)
+		c = c.lerp(Color(0.53, 0.50, 0.45), quarry_w * 0.65)
+		var river_d := _seg_dist(Vector2(x, z), _RIVER_A, _RIVER_B)
+		c = c.lerp(Color(0.62, 0.76, 0.86), (1.0 - smoothstep(9.0, 26.0, river_d)) * 0.8)
+		# Snow holds on gentle ground, sheds off steep faces: rock by true
+		# gradient, earlier at altitude where wind strips it.
+		var rock := smoothstep(0.58, 1.30, grad)
+		rock = maxf(rock, smoothstep(0.48, 1.00, grad) * smoothstep(70.0, 115.0, h))
+		rock = maxf(rock, quarry_w * 0.48)
+		c = c.lerp(Color(0.37, 0.36, 0.35), rock)
+		c = c.lerp(Color(0.68, 0.73, 0.80), clampf((h - 55.0) / 90.0, 0.0, 0.40) * (1.0 - rock))
+		# Curvature: hollows collect blue shadow, crests catch light.
+		var lap := clampf((hl + hr + hu + hd - 4.0 * h) * 0.10, -0.10, 0.14)
+		c = Color(clampf(c.r - lap * 0.7, 0.0, 1.0), clampf(c.g - lap * 0.55, 0.0, 1.0), clampf(c.b - lap * 0.25, 0.0, 1.0), rock)
 		colors[i] = c
 	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_TANGENT] = tangents
 	arrays[Mesh.ARRAY_COLOR] = colors
 	var am := ArrayMesh.new()
 	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
@@ -386,6 +490,17 @@ func _build_terrain() -> void:
 	gcol.shape = WorldBoundaryShape3D.new()
 	ground.add_child(gcol)
 	add_child(ground)
+	# Verify the corridor grade numerically: terrain under every road
+	# centreline must sit at ribbon height (was up to ~18 m off).
+	var worst := 0.0
+	for seg in _ROAD_CORRIDORS:
+		var a: Vector2 = seg[0]
+		var b: Vector2 = seg[1]
+		var samples := int(a.distance_to(b) / 10.0)
+		for k in samples + 1:
+			var p := a.lerp(b, float(k) / maxf(float(samples), 1.0))
+			worst = maxf(worst, absf(_height(p.x, p.y)))
+	print("terrain: verts=", verts.size(), " max_slope=", snappedf(max_slope, 0.01), " road_grade_max_abs_h=", snappedf(worst, 0.001))
 
 func _box(parent: Node, size: Vector3, pos: Vector3, mat: Material, rot_y := 0.0) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
