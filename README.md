@@ -9,6 +9,7 @@ Press Play / F5.
 
 ## Controls
 - WASD / arrows drive, Space handbrake, R reset
+- C camera: chase -> hood -> driver (first-person interior, wheel turns with steering)
 - E start challenge at gold flag
 - M full map (labels, home/challenge/viewpoint icons), Esc close map
 - N jump time: morning -> noon -> dusk -> night (auto cycle ~6 min, HUD clock)
@@ -46,3 +47,11 @@ cd ../..
 mkdir -p assets/models && curl -L -o assets/models/hero_suv.glb https://mint.gg/free-3d-models/download/white-suv.glb
 ```
 Then run game, realistic hero SUV loads automatically.
+
+## Driver interior (Blender, own model)
+Driver view works out of the box (code-built fallback interior). For the
+Blender-modelled interior, generate the glb once, then open the project
+in the Godot editor once so it imports (or run Godot with --import):
+```bash
+blender -b --python tools/blender_make_interior.py -- --out assets/models/interior.glb
+```

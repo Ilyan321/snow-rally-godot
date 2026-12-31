@@ -1,5 +1,54 @@
 # Changelog
 
+## 2026-12-31 realism loop batch 5: driver view + Blender interior
+- C cycles camera chase -> hood -> driver, persisted in save. Driver
+  view is first-person from the right-hand seat with look-into-turn,
+  subtle head bob, body roll through the rigid mount, reduced speed
+  blur. Hood cam sits on the bonnet line with fenders in frame.
+- Blender-modelled interior (tools/blender_make_interior.py, own
+  fictional model): dash, emissive cluster dials + needles, screen,
+  vents, seats with bolsters/stitching, console, gear lever, door
+  cards, A-pillars, mirror, pedals. Static parts joined by material:
+  13 objects / ~7.3k polys, visible only in driver view so chase and
+  hood pay zero draw calls. Steering wheel is its own hub-pivot object
+  and rotates about the column axis with steer input.
+- interior.glb is load-if-present (binaries cannot travel in the text
+  snapshot push); a code-built fallback interior with the same layout
+  ships in main.gd so driver view works from a bare clone. Generate
+  the glb with the command in README, then import once in the editor.
+- Fixed hero SUV orientation: model PI flip put the grille at the rear
+  (chase cam faced the front of the car). Grille now at +Z local.
+- Verified: Blender Cycles driver-POV render, Godot 4.3 software-render
+  screenshots of chase/hood/driver (glb + fallback, wheel turned via
+  --wheel test hook), 0 script errors. FPS gate is Ilyan's run.
+
+## 2026-12-31 realism loop batch 4: dynamic resolution + quality tiers
+- Dynamic resolution: frame-time EMA controller holds ~30 FPS on Intel
+  UHD. Balanced scales 0.50-0.75, High 0.60-0.90 (FSR upscale on
+  Forward+, bilinear fallback), Ultra fixed native. Steps 0.05 with
+  1.5 s cooldown and 27/40 FPS hysteresis so it never oscillates.
+  HUD shows live render scale next to FPS/quality.
+- Soft shadow filter quality per tier (low/medium/high), shadow blur
+  per tier. Quality choice now persists in save and restores on start.
+- project.godot: removed duplicated [rendering] section.
+- Verified Godot 4.3 headless + software-render frame: 0 script errors.
+  Real FPS/scale behaviour gate is Ilyan's run (Intel UHD).
+
+## 2026-12-31 realism loop batch 3: roadside density
+- Delineator posts (orange, white band, emissive amber reflector facing
+  the road, snow cap) every 12 m on main street, 15 m on other roads,
+  both sides: 261 posts. Dashed edge lines every 8 m: 464 dashes.
+  Wooden guard fence with snow-capped rails on lake side of west road
+  and outer side of south road: 96 segments, 16 m access gap every
+  64 m, shared collider body. Posts breakaway (no collider).
+- All MultiMesh merged vertex-colour geometry: 4 draw calls total, no
+  shadow casting. Bases follow terrain/lake-ice height; intersections
+  and home driveway kept clear. Replaces sparse orange poles.
+- Fixed MultiMesh frustum culling (custom_aabb) for roadside, pines
+  and backdrop: near-camera instances could vanish.
+- Verified Godot 4.3 headless + software-render frame: 0 script errors,
+  counts printed at startup. FPS gate is Ilyan's run (Intel UHD).
+
 ## 2026-12-30 realism loop batch 2: caches, shadow discipline, bug fixes
 - Shared caches for materials, box meshes, noise textures, collision shapes
   and contact-AO discs; mutated materials take private copies.

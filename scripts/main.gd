@@ -22,6 +22,23 @@ var exhaust_emitter: GPUParticles3D
 var car_paint_mat: StandardMaterial3D
 var _minimap_accum := 1.0
 var _minimap_was_full := false
+# Batch 4 dynamic resolution: render scale adapts to hold ~30 FPS on
+# Intel UHD. Ceiling/floor per quality tier; Ultra stays fixed 1.0.
+var _dyn_scale := 0.75
+var _dyn_ceiling := 0.75
+var _dyn_floor := 0.5
+var _frame_ema := 1.0 / 30.0
+var _dyn_timer := 0.0
+var _dyn_cooldown := 0.0
+var _dyn_warmup := 2.5
+# Batch 5 camera modes: 0 chase, 1 hood, 2 driver (C cycles, persisted).
+# Interior (Blender glb if present, else code fallback) shows only in
+# driver view, so chase/hood pay zero draw calls for it.
+var camera_mode := 0
+var interior_root: Node3D
+var steering_wheel: Node3D
+var interior_source := "none"
+var _wheel_test_deg := -999.0
 
 func _ready() -> void:
 	_build_environment()
@@ -29,6 +46,7 @@ func _ready() -> void:
 	_build_village()
 	_build_forest()
 	_build_roads()
+	_build_roadside()
 	_build_props()
 	_build_landmarks()
 	_build_village_pines()
@@ -56,6 +74,7 @@ func _ready() -> void:
 	_build_hud()
 	_build_challenges()
 	_load_save()
+	_apply_quality(clampi(int(save_data.get("quality", 1)), 1, 3))
 	_build_home()
 	_build_reflection_probes()
 	for hx in [-90.0, -35.0, 75.0, 120.0]:
@@ -78,11 +97,19 @@ func _ready() -> void:
 	engine_player.volume_db = -24.0
 	add_child(engine_player)
 	engine_player.play()
+	camera_mode = clampi(int(save_data.get("camera", 0)), 0, 2)
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--cam="):
+			camera_mode = {"chase": 0, "hood": 1, "driver": 2}.get(arg.trim_prefix("--cam="), camera_mode)
+		elif arg.begins_with("--wheel="):
+			_wheel_test_deg = float(arg.trim_prefix("--wheel="))
 	camera = Camera3D.new()
 	camera.fov = 62.0
+	camera.near = 0.04
 	camera.far = 2500.0
 	camera.global_position = Vector3(40, 4.2, 216)
 	add_child(camera)
+	print("Snow Rally camera mode ", camera_mode, " interior ", interior_source)
 
 func _noise_texture(freq: float, contrast: float = 0.55) -> NoiseTexture2D:
 	var key := "%.4f|%.3f" % [freq, contrast]
@@ -212,12 +239,12 @@ func _build_environment() -> void:
 	_apply_quality(1)  # Balanced default: Intel UHD friendly
 
 func _apply_quality(level: int) -> void:
-	if level == quality_level and env_ref:
-		pass
 	quality_level = level
 	var vp := get_viewport()
-	if level == 1:  # Balanced
-		vp.scaling_3d_scale = 0.75
+	if level == 1:  # Balanced: dynamic 0.50-0.75, FSR upscale
+		_dyn_ceiling = 0.75
+		_dyn_floor = 0.5
+		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if RenderingServer.get_rendering_device() != null else Viewport.SCALING_3D_MODE_BILINEAR
 		vp.msaa_3d = Viewport.MSAA_DISABLED
 		if env_ref:
 			env_ref.sdfgi_enabled = false
@@ -225,10 +252,15 @@ func _apply_quality(level: int) -> void:
 			env_ref.ssao_enabled = false
 			env_ref.volumetric_fog_enabled = false
 		RenderingServer.directional_shadow_atlas_set_size(2048, true)
+		RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_LOW)
+		RenderingServer.positional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_LOW)
 		if sun_ref:
 			sun_ref.directional_shadow_max_distance = 220.0
-	elif level == 2:  # High
-		vp.scaling_3d_scale = 0.9
+			sun_ref.shadow_blur = 1.0
+	elif level == 2:  # High: dynamic 0.60-0.90, FSR upscale
+		_dyn_ceiling = 0.9
+		_dyn_floor = 0.6
+		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if RenderingServer.get_rendering_device() != null else Viewport.SCALING_3D_MODE_BILINEAR
 		vp.msaa_3d = Viewport.MSAA_2X
 		if env_ref:
 			env_ref.sdfgi_enabled = false
@@ -236,10 +268,15 @@ func _apply_quality(level: int) -> void:
 			env_ref.ssao_enabled = true
 			env_ref.volumetric_fog_enabled = true
 		RenderingServer.directional_shadow_atlas_set_size(4096, true)
+		RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM)
+		RenderingServer.positional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM)
 		if sun_ref:
 			sun_ref.directional_shadow_max_distance = 280.0
-	else:  # Ultra, visuals unchanged
-		vp.scaling_3d_scale = 1.0
+			sun_ref.shadow_blur = 1.2
+	else:  # Ultra: fixed native, visuals unchanged
+		_dyn_ceiling = 1.0
+		_dyn_floor = 1.0
+		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 		vp.msaa_3d = Viewport.MSAA_2X
 		if env_ref:
 			env_ref.sdfgi_enabled = true
@@ -247,10 +284,51 @@ func _apply_quality(level: int) -> void:
 			env_ref.ssao_enabled = true
 			env_ref.volumetric_fog_enabled = true
 		RenderingServer.directional_shadow_atlas_set_size(4096, true)
+		RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_HIGH)
+		RenderingServer.positional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_HIGH)
 		if sun_ref:
 			sun_ref.directional_shadow_max_distance = 320.0
+			sun_ref.shadow_blur = 1.35
+	# Start each tier at its ceiling; dynamic pass steps down only if the
+	# frame-time EMA says the GPU cannot hold ~30 FPS there.
+	_dyn_scale = _dyn_ceiling
+	vp.scaling_3d_scale = _dyn_scale
+	_frame_ema = 1.0 / 30.0
+	_dyn_timer = 0.0
+	_dyn_cooldown = 0.0
+	_dyn_warmup = 2.5
 	if garage_label:
 		garage_label.text = "Quality %s (1 Balanced 2 High 3 Ultra)" % ["", "Balanced", "High", "Ultra"][level]
+
+# Dynamic resolution controller. Frame-time EMA (not instantaneous FPS,
+# which jitters with physics hitches), evaluated twice a second, one
+# 0.05 step at a time with a 1.5 s cooldown and a wide hysteresis band
+# (down below ~27 FPS, up only above ~40 FPS) so scale never oscillates.
+# Balanced floor 0.50 = quarter pixel count, the big Intel UHD lever.
+func _update_dynamic_resolution(delta: float) -> void:
+	if quality_level >= 3:
+		return
+	if _dyn_warmup > 0.0:
+		_dyn_warmup -= delta
+		return
+	if delta > 0.0 and delta < 0.25:  # ignore tab-out / load hitches
+		_frame_ema = lerpf(_frame_ema, delta, 0.04)
+	_dyn_timer += delta
+	_dyn_cooldown = maxf(_dyn_cooldown - delta, 0.0)
+	if _dyn_timer < 0.5 or _dyn_cooldown > 0.0:
+		return
+	_dyn_timer = 0.0
+	var fps_ema := 1.0 / maxf(_frame_ema, 0.001)
+	var next := _dyn_scale
+	if fps_ema < 27.0 and _dyn_scale > _dyn_floor:
+		next = maxf(_dyn_scale - 0.05, _dyn_floor)
+	elif fps_ema > 40.0 and _dyn_scale < _dyn_ceiling:
+		next = minf(_dyn_scale + 0.05, _dyn_ceiling)
+	if next != _dyn_scale:
+		_dyn_scale = next
+		get_viewport().scaling_3d_scale = _dyn_scale
+		_dyn_cooldown = 1.5
+		_frame_ema = 1.0 / 30.0  # re-measure at the new scale
 
 func _height(x: float, z: float) -> float:
 	var n := FastNoiseLite.new()
@@ -564,6 +642,7 @@ func _scatter_pines(transforms: Array, collide: bool) -> void:
 		var mmi := MultiMeshInstance3D.new()
 		mmi.multimesh = mm
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		mmi.custom_aabb = AABB(Vector3(-650, -60, -650), Vector3(1300, 260, 1300))
 		add_child(mmi)
 	if collide:
 		var body := StaticBody3D.new()
@@ -910,9 +989,104 @@ func _build_car() -> VehicleBody3D:
 			# Mint White SUV bounds 0.906x0.798x1.892, centre origin.
 			model_inst.scale = Vector3.ONE * 2.48
 			model_inst.position = Vector3(0, 0.99, 0)
-			model_inst.rotation.y = PI
+			# Native front is +Z local like the code body; the old PI
+			# flip put the grille at the rear (chase cam saw the front).
+			model_inst.rotation.y = 0
 		body.add_child(model_inst)
+	_build_interior(body)
 	return body
+
+# Driver interior: Blender-modelled glb (tools/blender_make_interior.py,
+# ~13 draw calls joined by material) when present, else a code-built
+# fallback with the same layout so driver view works from a bare clone.
+# Driver at x=-0.48 (right-hand drive). SteeringWheel origin is the hub.
+func _build_interior(body: VehicleBody3D) -> void:
+	interior_root = Node3D.new()
+	interior_root.name = "Interior"
+	body.add_child(interior_root)
+	if ResourceLoader.exists("res://assets/models/interior.glb"):
+		var scene: PackedScene = load("res://assets/models/interior.glb")
+		interior_root.add_child(scene.instantiate())
+		interior_source = "blender glb"
+	else:
+		interior_source = "code fallback"
+		var charcoal := _mat(Color(0.035, 0.035, 0.04), 0.85)
+		var soft := _mat(Color(0.055, 0.055, 0.06), 0.92)
+		var leather := _mat(Color(0.09, 0.065, 0.045), 0.75)
+		var black := _mat(Color(0.03, 0.03, 0.03), 0.6)
+		var chrome := _mat(Color(0.85, 0.86, 0.88), 0.2, 1.0)
+		var screen := _mat(Color(0.02, 0.10, 0.13), 0.3).duplicate() as StandardMaterial3D
+		screen.emission_enabled = true
+		screen.emission = Color(0.05, 0.30, 0.38)
+		screen.emission_energy_multiplier = 0.8
+		var dial := _mat(Color(0.05, 0.08, 0.10), 0.4).duplicate() as StandardMaterial3D
+		dial.emission_enabled = true
+		dial.emission = Color(0.55, 0.68, 0.82)
+		dial.emission_energy_multiplier = 1.1
+		_box(interior_root, Vector3(1.78, 0.36, 0.44), Vector3(0, 1.10, 0.80), charcoal)
+		_box(interior_root, Vector3(1.78, 0.09, 0.40), Vector3(0, 1.29, 0.82), soft)
+		_box(interior_root, Vector3(0.46, 0.62, 0.10), Vector3(0, 1.02, 0.62), black)
+		_box(interior_root, Vector3(0.34, 0.20, 0.02), Vector3(0, 1.21, 0.565), screen)
+		_box(interior_root, Vector3(0.50, 0.06, 0.20), Vector3(0, 1.31, 0.70), soft)
+		_box(interior_root, Vector3(0.48, 0.22, 0.04), Vector3(-0.48, 1.20, 0.60), black)
+		for dx in [-0.12, 0.12]:
+			var ring := MeshInstance3D.new()
+			var tm := TorusMesh.new()
+			tm.inner_radius = 0.064
+			tm.outer_radius = 0.080
+			tm.rings = 24
+			tm.ring_segments = 6
+			ring.mesh = tm
+			ring.rotation.x = PI / 2
+			ring.position = Vector3(-0.48 + dx, 1.21, 0.575)
+			ring.material_override = dial
+			interior_root.add_child(ring)
+		for sx in [-0.78, -0.30, 0.30, 0.78]:
+			_box(interior_root, Vector3(0.20, 0.09, 0.03), Vector3(sx, 1.22, 0.585), black)
+		for sx in [-0.48, 0.48]:
+			_box(interior_root, Vector3(0.58, 0.16, 0.58), Vector3(sx, 0.66, -0.02), leather)
+			var back := _box(interior_root, Vector3(0.58, 0.82, 0.17), Vector3(sx, 1.12, -0.34), leather)
+			back.rotation.x = -0.16
+			_box(interior_root, Vector3(0.30, 0.20, 0.13), Vector3(sx, 1.66, -0.42), leather)
+		_box(interior_root, Vector3(0.34, 0.34, 0.95), Vector3(0, 0.72, 0.12), charcoal)
+		_box(interior_root, Vector3(0.32, 0.09, 0.42), Vector3(0, 0.92, -0.22), leather)
+		for sx in [-1.0, 1.0]:
+			var pillar := _box(interior_root, Vector3(0.07, 0.85, 0.11), Vector3(sx * 0.90, 1.62, 0.72), soft)
+			pillar.rotation.x = 0.62
+			_box(interior_root, Vector3(0.07, 0.78, 1.55), Vector3(sx * 0.93, 0.95, 0.05), charcoal)
+		_box(interior_root, Vector3(1.80, 0.07, 2.60), Vector3(0, 2.0, -0.55), soft)
+		_box(interior_root, Vector3(0.30, 0.10, 0.035), Vector3(0, 1.84, 0.64), black)
+		_box(interior_root, Vector3(0.27, 0.08, 0.008), Vector3(0, 1.84, 0.618), _mat(Color(0.25, 0.32, 0.38), 0.1, 0.8))
+		var pivot := Node3D.new()
+		pivot.name = "SteeringWheel"
+		pivot.position = Vector3(-0.48, 1.18, 0.40)
+		interior_root.add_child(pivot)
+		var tilt := Node3D.new()
+		tilt.rotation.x = -0.42
+		pivot.add_child(tilt)
+		var rim := MeshInstance3D.new()
+		var rim_mesh := TorusMesh.new()
+		rim_mesh.inner_radius = 0.158
+		rim_mesh.outer_radius = 0.212
+		rim_mesh.rings = 32
+		rim_mesh.ring_segments = 10
+		rim.mesh = rim_mesh
+		rim.rotation.x = PI / 2
+		rim.material_override = leather
+		tilt.add_child(rim)
+		_box(tilt, Vector3(0.34, 0.04, 0.035), Vector3(0, -0.03, 0), charcoal)
+		_box(tilt, Vector3(0.05, 0.20, 0.035), Vector3(0, -0.10, 0), charcoal)
+		var hub := MeshInstance3D.new()
+		var hub_mesh := CylinderMesh.new()
+		hub_mesh.top_radius = 0.062
+		hub_mesh.bottom_radius = 0.062
+		hub_mesh.height = 0.07
+		hub.mesh = hub_mesh
+		hub.rotation.x = PI / 2
+		hub.material_override = charcoal
+		tilt.add_child(hub)
+	steering_wheel = interior_root.find_child("SteeringWheel", true, false)
+	interior_root.visible = false
 
 func _physics_process(delta: float) -> void:
 	if not car:
@@ -1043,20 +1217,48 @@ func _process(delta: float) -> void:
 	if not car or not camera:
 		return
 	var speed_ms := car.linear_velocity.length()
-	var desired := car.global_position - car.global_transform.basis.z * 8.0 + Vector3.UP * 3.0
-	var cam_t := 1.0 - exp(-7.5 * delta)
-	camera.global_position = camera.global_position.lerp(desired, cam_t)
-	if camera.global_position.distance_to(desired) > 14.0:
-		camera.global_position = desired
-	camera.fov = lerpf(camera.fov, 62.0 + clampf((speed_ms - 16.0) * 0.10, 0.0, 3.0), 1.0 - exp(-2.5 * delta))
-	camera.h_offset = sin(Time.get_ticks_msec() * 0.018) * clampf(speed_ms * 0.00045, 0.0, 0.018)
-	camera.look_at(car.global_position + car.global_transform.basis.z * 4.5 + Vector3.UP * 1.35)
+	if key_tapped(KEY_C):
+		camera_mode = (camera_mode + 1) % 3
+		save_data["camera"] = camera_mode
+		_persist()
+		if garage_label:
+			garage_label.text = "Camera: %s (C)" % ["Chase", "Hood", "Driver"][camera_mode]
+	if interior_root:
+		interior_root.visible = camera_mode == 2
+	if steering_wheel and camera_mode == 2:
+		# Spin about the column axis (toward driver, tilted up); steer>0
+		# is left, wheel top moves to the driver's left (+X local).
+		var wheel_angle := steer * 2.4
+		if _wheel_test_deg > -900.0:
+			wheel_angle = deg_to_rad(_wheel_test_deg)
+		steering_wheel.transform.basis = Basis(Vector3(0, 0.41, -0.91).normalized(), wheel_angle)
+	if camera_mode == 0:
+		var desired := car.global_position - car.global_transform.basis.z * 8.0 + Vector3.UP * 3.0
+		var cam_t := 1.0 - exp(-7.5 * delta)
+		camera.global_position = camera.global_position.lerp(desired, cam_t)
+		if camera.global_position.distance_to(desired) > 14.0:
+			camera.global_position = desired
+		camera.fov = lerpf(camera.fov, 62.0 + clampf((speed_ms - 16.0) * 0.10, 0.0, 3.0), 1.0 - exp(-2.5 * delta))
+		camera.h_offset = sin(Time.get_ticks_msec() * 0.018) * clampf(speed_ms * 0.00045, 0.0, 0.018)
+		camera.look_at(car.global_position + car.global_transform.basis.z * 4.5 + Vector3.UP * 1.35)
+	else:
+		# Hood/driver: rigidly mounted to the body so suspension and body
+		# roll read through the camera; driver adds look-into-turn + bob.
+		var eye := Vector3(0, 1.04, 1.12) if camera_mode == 1 else Vector3(-0.48, 1.55, -0.18)
+		var look := Vector3(0, 0.80, 14.0) if camera_mode == 1 else Vector3(-0.48 + steer * 2.2, 1.30, 14.0)
+		if camera_mode == 2:
+			eye.y += sin(Time.get_ticks_msec() * 0.011) * 0.006 * clampf(speed_ms / 18.0, 0.0, 1.0)
+		camera.global_position = car.global_transform * eye
+		camera.h_offset = 0.0
+		camera.fov = lerpf(camera.fov, 66.0 if camera_mode == 1 else 68.0, 1.0 - exp(-6.0 * delta))
+		camera.look_at(car.global_transform * look)
 	if speed_label:
 		speed_label.text = "%d km/h" % int(car.linear_velocity.length() * 3.6)
 	if speed_blur:
-		(speed_blur.material as ShaderMaterial).set_shader_parameter("strength", clampf((speed_ms - 15.0) / 18.0, 0.0, 1.0))
+		(speed_blur.material as ShaderMaterial).set_shader_parameter("strength", clampf((speed_ms - 15.0) / 18.0, 0.0, 1.0) * (0.35 if camera_mode == 2 else 1.0))
+	_update_dynamic_resolution(delta)
 	if fps_label:
-		fps_label.text = "%d FPS  Q%d" % [Engine.get_frames_per_second(), quality_level]
+		fps_label.text = "%d FPS  Q%d  %d%%" % [Engine.get_frames_per_second(), quality_level, int(round(_dyn_scale * 100.0))]
 	if engine_player:
 		engine_player.pitch_scale = 0.75 + clampf(car.linear_velocity.length() / 42.0, 0.0, 1.7)
 	for item in collectibles:
@@ -1088,10 +1290,16 @@ func _process(delta: float) -> void:
 			garage_label.text = "Paint changed. Index %d" % paint_index
 	if key_tapped(KEY_1):
 		_apply_quality(1)
+		save_data["quality"] = 1
+		_persist()
 	if key_tapped(KEY_2):
 		_apply_quality(2)
+		save_data["quality"] = 2
+		_persist()
 	if key_tapped(KEY_3):
 		_apply_quality(3)
+		save_data["quality"] = 3
+		_persist()
 	if key_tapped(KEY_M):
 		map_open = true
 	if Input.is_key_pressed(KEY_ESCAPE):
@@ -1358,10 +1566,208 @@ func _build_roads() -> void:
 		var cz := 60.0 + crack_rng.randf_range(-205.0, 205.0)
 		var crack := _box(self, Vector3(crack_rng.randf_range(9.0, 34.0), 0.06, 0.32), Vector3(cx, -3.36, cz), crack_mat)
 		crack.rotation.y = crack_rng.randf() * TAU
-	var pole_mat := _mat(Color(0.85, 0.35, 0.12), 0.7)
-	for i in range(-200, 221, 40):
-		_box(self, Vector3(0.18, 1.6, 0.18), Vector3(45.5, 0.8, i), pole_mat)
-		_box(self, Vector3(0.18, 1.6, 0.18), Vector3(34.5, 0.8, i), pole_mat)
+	# Sparse orange poles replaced by the batch-3 delineator system.
+
+# --- Roadside density (loop batch 3) ---
+# Delineator posts with reflectors every 12-15 m on both sides of every
+# road, dashed edge lines, and wooden guard fence on the lake/south outer
+# edges. Near-road detail passing at speed is what sells velocity on weak
+# GPUs: ~270 posts + ~430 edge dashes + ~100 fence segments in 4 draw
+# calls total (MultiMesh, merged vertex-colour geometry), no shadow
+# casting (thin props), posts are breakaway (no collider, by design),
+# fence segments share one StaticBody. Bases follow terrain height (and
+# lake ice level) so nothing floats where roads leave the village flat.
+
+func _merged_box_mesh(parts: Array) -> ArrayMesh:
+	# parts: [center: Vector3, size: Vector3, color: Color], axis-aligned.
+	var faces := [
+		[Vector3(1, 0, 0), [Vector3(1, -1, 1), Vector3(1, -1, -1), Vector3(1, 1, -1), Vector3(1, 1, 1)]],
+		[Vector3(-1, 0, 0), [Vector3(-1, -1, -1), Vector3(-1, -1, 1), Vector3(-1, 1, 1), Vector3(-1, 1, -1)]],
+		[Vector3(0, 1, 0), [Vector3(-1, 1, 1), Vector3(1, 1, 1), Vector3(1, 1, -1), Vector3(-1, 1, -1)]],
+		[Vector3(0, -1, 0), [Vector3(-1, -1, -1), Vector3(1, -1, -1), Vector3(1, -1, 1), Vector3(-1, -1, 1)]],
+		[Vector3(0, 0, 1), [Vector3(-1, -1, 1), Vector3(1, -1, 1), Vector3(1, 1, 1), Vector3(-1, 1, 1)]],
+		[Vector3(0, 0, -1), [Vector3(1, -1, -1), Vector3(-1, -1, -1), Vector3(-1, 1, -1), Vector3(1, 1, -1)]],
+	]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for part in parts:
+		var center: Vector3 = part[0]
+		var size: Vector3 = part[1]
+		var col: Color = part[2]
+		for face in faces:
+			var corners: Array = face[1]
+			for idx in [0, 1, 2, 0, 2, 3]:
+				var s: Vector3 = corners[idx]
+				st.set_normal(face[0])
+				st.set_color(col)
+				st.add_vertex(center + Vector3(s.x * size.x, s.y * size.y, s.z * size.z) * 0.5)
+	return st.commit()
+
+func _multimesh(mesh: Mesh, transforms: Array, mat: Material) -> void:
+	if transforms.is_empty():
+		return
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = mesh
+	mm.instance_count = transforms.size()
+	for i in transforms.size():
+		mm.set_instance_transform(i, transforms[i])
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	if mat != null:
+		mmi.material_override = mat
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# Instances span the whole valley; without this the default mesh AABB
+	# at the origin frustum-culls near-camera instances.
+	mmi.custom_aabb = AABB(Vector3(-650, -60, -650), Vector3(1300, 260, 1300))
+	add_child(mmi)
+
+func _ground_y(x: float, z: float) -> float:
+	var y := _height(x, z)
+	# Frozen lake surface sits above the terrain dip; sit on the ice.
+	if Vector2((x + 370.0) / 205.0, (z - 60.0) / 250.0).length() < 1.0:
+		y = maxf(y, -3.42)
+	return y
+
+func _near_other_road(p: Vector2, roads: Array, skip: int) -> bool:
+	for i in roads.size():
+		if i == skip:
+			continue
+		var c: Vector2 = roads[i][0]
+		var d: Vector2 = roads[i][1]
+		var half: float = roads[i][2] * 0.5
+		var a := c - d * half
+		var b := c + d * half
+		var t := clampf((p - a).dot(b - a) / (b - a).length_squared(), 0.0, 1.0)
+		if p.distance_to(a + (b - a) * t) < 7.5:
+			return true
+	return false
+
+func _build_roadside() -> void:
+	# [center, direction, length, post spacing, post offset]
+	var roads := [
+		[Vector2(40, 0), Vector2(0, 1), 420.0, 12.0, 6.8],
+		[Vector2(0, 0), Vector2(1, 0), 420.0, 15.0, 5.6],
+		[Vector2(-210, 60), Vector2(0, 1), 520.0, 15.0, 5.6],
+		[Vector2(0, 430), Vector2(1, 0), 520.0, 15.0, 5.6],
+	]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1234
+	var post_t: Array = []
+	var edge_t: Array = []
+	for r in roads.size():
+		var center: Vector2 = roads[r][0]
+		var dir: Vector2 = roads[r][1]
+		var length: float = roads[r][2]
+		var spacing: float = roads[r][3]
+		var offset: float = roads[r][4]
+		var perp := Vector2(-dir.y, dir.x)
+		var steps := int(length / spacing)
+		for s in steps + 1:
+			var along := -length * 0.5 + s * spacing
+			for side in [-1.0, 1.0]:
+				var p: Vector2 = center + dir * along + perp * float(side) * offset
+				if _near_other_road(p, roads, r):
+					continue
+				# Keep the home driveway (east side, z 218-248) clear.
+				if r == 0 and side < 0.0 and p.y > 216.0 and p.y < 250.0:
+					continue
+				var to_road: Vector2 = -perp * float(side)
+				var rot_y := atan2(-to_road.y, to_road.x)
+				var sc := rng.randf_range(0.92, 1.08)
+				var basis := Basis(Vector3.UP, rot_y).scaled(Vector3(1.0, sc, 1.0))
+				post_t.append(Transform3D(basis, Vector3(p.x, _ground_y(p.x, p.y) - 0.12, p.y)))
+		var edge_steps := int(length / 8.0)
+		for s in edge_steps + 1:
+			var along := -length * 0.5 + s * 8.0
+			for side in [-1.0, 1.0]:
+				var p: Vector2 = center + dir * along + perp * float(side) * 4.15
+				if _near_other_road(p, roads, r):
+					continue
+				var rot_y := atan2(dir.x, dir.y)
+				var y := maxf(0.10, _ground_y(p.x, p.y) + 0.05)
+				edge_t.append(Transform3D(Basis(Vector3.UP, rot_y), Vector3(p.x, y, p.y)))
+	# Guard fence: lake side of west road + outer side of south road,
+	# 8 m segments with a 16 m access gap every 64 m.
+	var fence_t: Array = []
+	var fence_colliders: Array = []
+	var fence_runs := [
+		[Vector2(-210, 60), Vector2(0, 1), 520.0, 1.0, 2],
+		[Vector2(0, 430), Vector2(1, 0), 520.0, 1.0, 3],
+	]
+	for run in fence_runs:
+		var center: Vector2 = run[0]
+		var dir: Vector2 = run[1]
+		var length: float = run[2]
+		var side: float = run[3]
+		var perp := Vector2(-dir.y, dir.x)
+		var rot_y := atan2(dir.x, dir.y)
+		var steps := int(length / 8.0)
+		for s in steps:
+			var along := -length * 0.5 + s * 8.0 + 4.0
+			if fposmod(along, 64.0) < 16.0:
+				continue
+			var p: Vector2 = center + dir * along + perp * side * 5.6
+			if _near_other_road(p, roads, int(run[4])):
+				continue
+			var y := _ground_y(p.x, p.y) - 0.10
+			fence_t.append(Transform3D(Basis(Vector3.UP, rot_y), Vector3(p.x, y, p.y)))
+			fence_colliders.append([Vector3(p.x, y + 0.55, p.y), rot_y])
+	# Delineator: white post, orange band, dark foot, snow cap; reflector
+	# faces the road (local +X) as a separate emissive MultiMesh.
+	var post_mesh := _merged_box_mesh([
+		[Vector3(0, 0.67, 0), Vector3(0.16, 1.34, 0.16), Color(0.85, 0.32, 0.08)],
+		[Vector3(0, 1.17, 0), Vector3(0.19, 0.30, 0.19), Color(0.94, 0.94, 0.92)],
+		[Vector3(0, 0.12, 0), Vector3(0.20, 0.24, 0.20), Color(0.30, 0.28, 0.26)],
+		[Vector3(0, 1.38, 0), Vector3(0.23, 0.07, 0.23), Color(0.95, 0.97, 1.0)],
+	])
+	var post_mat := StandardMaterial3D.new()
+	post_mat.vertex_color_use_as_albedo = true
+	post_mat.roughness = 0.6
+	_multimesh(post_mesh, post_t, post_mat)
+	var refl_mesh := _merged_box_mesh([
+		[Vector3(0.11, 1.17, 0), Vector3(0.03, 0.20, 0.13), Color(1, 1, 1)],
+	])
+	var refl_mat := StandardMaterial3D.new()
+	refl_mat.albedo_color = Color(1.0, 0.55, 0.15)
+	refl_mat.emission_enabled = true
+	refl_mat.emission = Color(1.0, 0.45, 0.10)
+	refl_mat.emission_energy_multiplier = 1.4
+	refl_mat.roughness = 0.3
+	_multimesh(refl_mesh, post_t, refl_mat)
+	var edge_mesh := _merged_box_mesh([
+		[Vector3.ZERO, Vector3(0.24, 0.04, 3.5), Color(0.93, 0.92, 0.86)],
+	])
+	var edge_mat := StandardMaterial3D.new()
+	edge_mat.vertex_color_use_as_albedo = true
+	edge_mat.roughness = 0.5
+	_multimesh(edge_mesh, edge_t, edge_mat)
+	var fence_mesh := _merged_box_mesh([
+		[Vector3(0, 0.57, -3.9), Vector3(0.16, 1.15, 0.16), Color(0.34, 0.24, 0.16)],
+		[Vector3(0, 0.57, 0.0), Vector3(0.16, 1.15, 0.16), Color(0.38, 0.27, 0.18)],
+		[Vector3(0, 0.95, 0), Vector3(0.08, 0.13, 8.05), Color(0.42, 0.30, 0.20)],
+		[Vector3(0, 0.55, 0), Vector3(0.08, 0.13, 8.05), Color(0.36, 0.25, 0.17)],
+		[Vector3(0, 1.18, -3.9), Vector3(0.22, 0.07, 0.22), Color(0.95, 0.97, 1.0)],
+		[Vector3(0, 1.18, 0.0), Vector3(0.22, 0.07, 0.22), Color(0.95, 0.97, 1.0)],
+		[Vector3(0, 1.04, 0), Vector3(0.14, 0.05, 8.05), Color(0.93, 0.95, 0.98)],
+	])
+	var fence_mat := StandardMaterial3D.new()
+	fence_mat.vertex_color_use_as_albedo = true
+	fence_mat.roughness = 0.9
+	_multimesh(fence_mesh, fence_t, fence_mat)
+	if not fence_colliders.is_empty():
+		var body := StaticBody3D.new()
+		body.physics_material_override = _shared_phys_mat()
+		var shape := BoxShape3D.new()
+		shape.size = Vector3(0.25, 1.10, 8.0)
+		for entry in fence_colliders:
+			var col := CollisionShape3D.new()
+			col.shape = shape
+			col.position = entry[0]
+			col.rotation.y = entry[1]
+			body.add_child(col)
+		add_child(body)
+	print("roadside: posts=", post_t.size(), " edge_dashes=", edge_t.size(), " fence_segments=", fence_t.size())
 
 func _build_lamps() -> void:
 	var pole := _mat(Color(0.12, 0.13, 0.14), 0.7, 0.4)
@@ -1611,6 +2017,7 @@ func _build_backdrop() -> void:
 	var mmi := MultiMeshInstance3D.new()
 	mmi.multimesh = mm
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mmi.custom_aabb = AABB(Vector3(-1300, -100, -1300), Vector3(2600, 600, 2600))
 	add_child(mmi)
 	var peak := CylinderMesh.new()
 	peak.top_radius = 0.5
@@ -1638,6 +2045,7 @@ func _build_backdrop() -> void:
 		var pmmi := MultiMeshInstance3D.new()
 		pmmi.multimesh = pmm
 		pmmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		pmmi.custom_aabb = AABB(Vector3(-1300, -100, -1300), Vector3(2600, 600, 2600))
 		add_child(pmmi)
 	# Roadside chalets: density along main street, skip spawn/home sightline.
 	var palette := [Color(0.42,0.30,0.20), Color(0.55,0.42,0.30), Color(0.38,0.30,0.24), Color(0.62,0.52,0.40)]
