@@ -1,5 +1,29 @@
 # Changelog
 
+## 2026-12-31 realism loop batch 12: light/time coherence
+- One sun path drives everything: solar elevation for the hour
+  (sunrise 06:48, sunset 18:42, peak 52 degrees) now derives sun
+  direction/energy/colour, sky gradient, fog colour (= horizon
+  colour, so ridges melt into the sky at dusk too), ambient,
+  exposure, glow threshold, saturation, lamp and headlight levels.
+  Replaces five separate hour-key tables that could disagree; the
+  old sun-yaw table also snapped 240 degrees at midnight.
+- Night is moonlight: the directional light crosses the opposite
+  arc blue and soft (0.17 energy, capped shadow opacity), lamps
+  fade in from late afternoon by elevation, windows/lamps bloom
+  more at night, colours desaturate after dark.
+- The static Passendorf HDRI panorama no longer overrides the sky:
+  it froze a baked noon (sun, mountain horizon, ambient) in place
+  while the clock cycled, and doubled the horizon against the
+  batch 10 ridge mesh. Procedural sky is always visible now, sky
+  radiance dropped to 128 so time-of-day updates stay cheap, and
+  lighting re-applies at 10 Hz instead of every frame.
+- Test hook: --hour=18.6 sets the clock for screenshots; startup
+  sun_check prints verify elevation/yaw/energy across the day.
+- Verified: Godot 4.3 headless (sun_check continuity incl. midnight)
+  + software-render dawn/noon/dusk/night frames, 0 script errors.
+  No new draw calls; FPS gate is Ilyan's run (Intel UHD).
+
 ## 2026-12-31 realism loop batch 11: lake ice shader
 - New shaders/ice.gdshader replaces the flat ice disc material and
   the 42 separate crack box meshes (-42 draw calls, 1 shader draw).

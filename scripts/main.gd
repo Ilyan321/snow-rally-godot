@@ -133,6 +133,9 @@ func _ready() -> void:
 			_side_test = arg == "--cam=side"
 		elif arg == "--spray":
 			_spray_test = true
+		elif arg.begins_with("--hour="):
+			# Screenshot/test hook: --hour=18.6 sets the clock.
+			day_time = clampf(float(arg.trim_prefix("--hour=")) / 24.0, 0.0, 0.999)
 		elif arg.begins_with("--wheel="):
 			_wheel_test_deg = float(arg.trim_prefix("--wheel="))
 		elif arg.begins_with("--at="):
@@ -153,6 +156,11 @@ func _ready() -> void:
 	camera.global_position = Vector3(40, 4.2, 216)
 	add_child(camera)
 	print("Snow Rally camera mode ", camera_mode, " interior ", interior_source)
+	# Batch 12: verify the sun path numerically across the day
+	# (continuity at midnight and twilight is the point).
+	for check_hour in [0.0, 5.0, 6.8, 8.64, 13.0, 18.6, 19.5, 22.0, 23.9]:
+		var st := _sun_state(check_hour)
+		print("sun_check hour=", check_hour, " elev=", snappedf(float(st["elev"]), 0.1), " yaw=", snappedf(float(st["yaw"]), 0.1), " energy=", snappedf(float(st["energy"]), 0.01), " night=", snappedf(float(st["night"]), 0.01), " lamp=", snappedf(float(st["lamp"]), 0.01))
 	# Batch 9: verify surface classification numerically at known
 	# points (like batch 6 road_grade), grip for the saved tyre.
 	var check_tyre := str(save_data.get("tyres", "snow"))
@@ -230,14 +238,20 @@ func _build_environment() -> void:
 	sky_mat.ground_horizon_color = Color(0.78, 0.84, 0.92)
 	sky_mat_ref = sky_mat
 	sky.sky_material = sky_mat
-	if ResourceLoader.exists("res://assets/hdri/passendorf_snow_1k.exr"):
-		var pano := PanoramaSkyMaterial.new()
-		pano.panorama = load("res://assets/hdri/passendorf_snow_1k.exr")
-		pano.energy_multiplier = 1.15
-		pano_ref = pano
-		sky.sky_material = pano
+	# Batch 12 light/time coherence: the procedural sky is always the
+	# visible sky. The Passendorf HDRI used to override it whenever the
+	# file existed, so the baked daytime panorama (and its sun and
+	# mountain horizon) stayed put while the directional sun, fog and
+	# clock cycled through dusk and night around it, and ambient light
+	# came from that frozen noon image. The ridge mesh (batch 10) is
+	# the horizon now; the HDRI file stays in assets/ unused.
+	# Radiance 128: sky colours change with time of day, and a smaller
+	# radiance map makes those updates cheap on Intel UHD. Ambient from
+	# a snow sky is soft either way.
+	sky.radiance_size = Sky.RADIANCE_SIZE_128
 	e.sky = sky
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	e.ambient_light_sky_contribution = 0.85
 	e.fog_enabled = true
 	e.fog_light_color = Color(0.62, 0.76, 0.92)
 	# Batch 10 aerial fog: 0.00038 hazes the 900 m+ ridge layers into
@@ -1714,6 +1728,7 @@ func _process(delta: float) -> void:
 				next_hour = jh
 				break
 		day_time = next_hour / 24.0
+		_update_time_of_day(0.0, true)
 	_update_time_of_day(delta)
 	if key_tapped(KEY_P):
 		paint_index = (paint_index + 1) % paint_colors.size()
@@ -1806,7 +1821,7 @@ var day_time := 0.36
 var clock_label: Label
 var prompt_label: Label
 var sky_mat_ref: ProceduralSkyMaterial
-var pano_ref: PanoramaSkyMaterial
+var _tod_timer := 1.0  # apply lighting on the first frame
 var lamp_lights: Array = []
 var headlights: Array = []
 var home_beacon: MeshInstance3D
@@ -2402,49 +2417,109 @@ func _persist() -> void:
 	if f:
 		f.store_string(JSON.stringify(save_data))
 
-func _lerp_keys(hour: float, hours: Array, values: Array) -> float:
-	for i in range(hours.size() - 1):
-		if hour <= hours[i + 1]:
-			var t := clampf((hour - hours[i]) / maxf(hours[i + 1] - hours[i], 0.001), 0.0, 1.0)
-			return lerpf(float(values[i]), float(values[i + 1]), t)
-	return float(values[values.size() - 1])
+# Batch 12: one sun path drives everything. Before this, sun angle,
+# energy, sky, fog and ambient were separate hour-key tables (and the
+# sun yaw table snapped 240 degrees at midnight), while a static HDRI
+# panorama hid the sky table entirely. Now solar elevation for the
+# hour is the single input: sun/moon direction, energy and colour,
+# sky gradient, fog colour, ambient, exposure, glow, saturation,
+# lamps and headlights all derive from it, so they can never
+# disagree. Winter day: sunrise 06:48, sunset 18:42, peak elevation
+# 52 degrees. At night the same directional light becomes moonlight
+# (blue, 0.17 energy, soft shadows) crossing the opposite arc; the
+# direction flips at elevation -2 where both energies are near zero.
+func _sun_state(hour: float) -> Dictionary:
+	const SUNRISE := 6.8
+	const SUNSET := 18.7
+	var elev := 0.0
+	var yaw := 0.0
+	var pitch := -5.0
+	var sun_energy := 0.0
+	var moon_energy := 0.0
+	if hour >= SUNRISE and hour <= SUNSET:
+		var frac := (hour - SUNRISE) / (SUNSET - SUNRISE)
+		elev = sin(PI * frac) * 52.0
+		yaw = lerpf(-78.0, 78.0, frac)
+		pitch = -maxf(elev, 5.0)
+		sun_energy = 3.0 * pow(maxf(sin(deg_to_rad(elev)), 0.0), 0.5)
+	else:
+		var nh := hour - SUNSET if hour > SUNSET else hour + (24.0 - SUNSET)
+		var nfrac := nh / (24.0 - (SUNSET - SUNRISE))
+		elev = -sin(PI * nfrac) * 30.0
+		moon_energy = 0.17 * sin(PI * nfrac)
+		if elev > -2.0:
+			# Twilight shoulder: keep the sun direction (extrapolated
+			# yaw, clamped) until its energy is fully gone.
+			yaw = clampf(lerpf(-78.0, 78.0, (hour - SUNRISE) / (SUNSET - SUNRISE)), -95.0, 95.0)
+			pitch = -5.0
+		else:
+			yaw = lerpf(-96.0, 96.0, nfrac)
+			pitch = -maxf(sin(PI * nfrac) * 38.0, 8.0)
+	var energy := sun_energy + moon_energy
+	var sun_color := Color(1.0, 0.52, 0.28).lerp(Color(1.0, 0.94, 0.85), clampf(elev / 32.0, 0.0, 1.0))
+	var moon_share := moon_energy / maxf(energy, 0.001)
+	var color := sun_color.lerp(Color(0.55, 0.65, 0.90), moon_share)
+	return {
+		"elev": elev, "yaw": yaw, "pitch": pitch, "energy": energy,
+		"color": color, "moon_share": moon_share,
+		"night": clampf((6.0 - elev) / 16.0, 0.0, 1.0),
+		"lamp": clampf((10.0 - elev) / 14.0, 0.0, 1.0),
+	}
 
-func _lerp_color_keys(hour: float, hours: Array, values: Array) -> Color:
-	for i in range(hours.size() - 1):
-		if hour <= hours[i + 1]:
-			var t := clampf((hour - hours[i]) / maxf(hours[i + 1] - hours[i], 0.001), 0.0, 1.0)
-			return (values[i] as Color).lerp(values[i + 1], t)
-	return values[values.size() - 1]
-
-func _update_time_of_day(delta: float) -> void:
+func _update_time_of_day(delta: float, force := false) -> void:
 	day_time = fmod(day_time + delta / 360.0, 1.0)
+	# Lighting re-applies at 10 Hz, not every frame: sky material
+	# changes trigger radiance updates, and the sun moves ~0.25
+	# degrees per 0.1 s tick, so 10 Hz is smooth and cheaper.
+	_tod_timer += delta
+	if not force and _tod_timer < 0.1:
+		return
+	_tod_timer = 0.0
 	var hour := day_time * 24.0
-	var hours := [0.0, 5.0, 7.0, 10.0, 13.0, 16.5, 18.6, 20.0, 22.0, 24.0]
+	var s := _sun_state(hour)
+	var elev := float(s["elev"])
+	var night := float(s["night"])
+	var lamp := float(s["lamp"])
 	if sun_ref:
-		sun_ref.light_energy = _lerp_keys(hour, hours, [0.14,0.14,1.5,2.35,2.7,2.2,0.95,0.20,0.14,0.14])
-		sun_ref.rotation_degrees.x = _lerp_keys(hour, hours, [-55.0,-50.0,-26.0,-42.0,-58.0,-40.0,-15.0,-42.0,-55.0,-55.0])
-		sun_ref.rotation_degrees.y = _lerp_keys(hour, hours, [-115.0,-95.0,-68.0,-40.0,-5.0,34.0,68.0,95.0,115.0,125.0])
-		sun_ref.light_color = _lerp_color_keys(hour, hours, [Color(0.55,0.65,0.9),Color(0.55,0.65,0.9),Color(1,0.72,0.45),Color(1,0.88,0.72),Color(1,0.95,0.86),Color(1,0.86,0.66),Color(1,0.55,0.32),Color(0.6,0.68,0.92),Color(0.55,0.65,0.9),Color(0.55,0.65,0.9)])
-		sun_ref.shadow_opacity = clampf(0.35 + sun_ref.light_energy * 0.22, 0.35, 0.86)
-	var night := clampf(1.0 - (sun_ref.light_energy if sun_ref else 2.0) / 1.6, 0.0, 1.0)
-	if env_ref:
-		env_ref.ambient_light_energy = _lerp_keys(hour, hours, [0.24,0.24,0.46,0.55,0.60,0.52,0.40,0.26,0.24,0.24])
-		env_ref.tonemap_exposure = _lerp_keys(hour, hours, [0.88,0.88,0.77,0.74,0.72,0.74,0.81,0.88,0.88,0.88])
-		env_ref.fog_light_color = _lerp_color_keys(hour, hours, [Color(0.10,0.14,0.24),Color(0.10,0.14,0.24),Color(0.85,0.68,0.55),Color(0.62,0.76,0.92),Color(0.66,0.80,0.95),Color(0.70,0.74,0.88),Color(0.88,0.55,0.38),Color(0.16,0.20,0.34),Color(0.10,0.14,0.24),Color(0.10,0.14,0.24)])
-		env_ref.fog_density = 0.00038 + night * 0.00012
+		sun_ref.light_energy = float(s["energy"])
+		sun_ref.rotation_degrees = Vector3(float(s["pitch"]), float(s["yaw"]), 0.0)
+		sun_ref.light_color = s["color"]
+		var shadow_cap := lerpf(0.86, 0.45, float(s["moon_share"]))
+		sun_ref.shadow_opacity = clampf(0.30 + float(s["energy"]) * 0.24, 0.30, shadow_cap)
+	# Sky gradient from elevation: night -> twilight band -> day.
+	var t_day := clampf((elev - 2.0) / 22.0, 0.0, 1.0)
+	var t_twilight := clampf(1.0 - absf(elev - 2.0) / 12.0, 0.0, 1.0)
+	var sky_top := Color(0.01, 0.03, 0.10).lerp(Color(0.16, 0.30, 0.58), t_twilight).lerp(Color(0.03, 0.26, 0.68), t_day)
+	var horizon := Color(0.07, 0.10, 0.19).lerp(Color(0.92, 0.62, 0.45), t_twilight).lerp(Color(0.52, 0.74, 0.94), t_day)
 	if sky_mat_ref:
-		sky_mat_ref.sky_top_color = _lerp_color_keys(hour, hours, [Color(0.01,0.03,0.10),Color(0.01,0.03,0.10),Color(0.16,0.34,0.66),Color(0.02,0.22,0.62),Color(0.03,0.28,0.70),Color(0.05,0.24,0.60),Color(0.20,0.22,0.48),Color(0.02,0.05,0.16),Color(0.01,0.03,0.10),Color(0.01,0.03,0.10)])
-		sky_mat_ref.sky_horizon_color = _lerp_color_keys(hour, hours, [Color(0.08,0.11,0.20),Color(0.08,0.11,0.20),Color(0.98,0.72,0.48),Color(0.45,0.68,0.92),Color(0.55,0.76,0.95),Color(0.62,0.72,0.90),Color(0.98,0.52,0.30),Color(0.18,0.22,0.38),Color(0.08,0.11,0.20),Color(0.08,0.11,0.20)])
-		sky_mat_ref.sky_energy_multiplier = lerpf(1.25, 0.32, night)
-	if pano_ref:
-		pano_ref.energy_multiplier = lerpf(1.15, 0.28, night)
-	for lamp in lamp_lights:
-		var omni := lamp as OmniLight3D
+		sky_mat_ref.sky_top_color = sky_top
+		sky_mat_ref.sky_horizon_color = horizon
+		sky_mat_ref.ground_horizon_color = horizon.lerp(Color(0.85, 0.88, 0.94), 0.45 * t_day)
+		sky_mat_ref.ground_bottom_color = sky_top.lerp(Color(0.38, 0.48, 0.62), t_day)
+		sky_mat_ref.sky_energy_multiplier = lerpf(0.85, 0.32, night)
+		sky_mat_ref.ground_energy_multiplier = lerpf(0.75, 0.28, night)
+	if env_ref:
+		env_ref.ambient_light_energy = lerpf(0.44, 0.20, night)
+		env_ref.tonemap_exposure = lerpf(0.70, 0.92, night)
+		# Fog colour IS the horizon colour (slightly deepened), so
+		# ridges melt into the sky at every hour, dusk included.
+		var fog := horizon.lerp(sky_top, 0.10)
+		env_ref.fog_light_color = fog
+		env_ref.fog_density = 0.00038 + night * 0.00014
+		env_ref.volumetric_fog_albedo = fog.lerp(Color.WHITE, 0.25)
+		env_ref.volumetric_fog_emission = fog * 0.18
+		# Lamps and windows bloom at night; colours desaturate.
+		env_ref.glow_hdr_threshold = lerpf(1.05, 0.72, night)
+		env_ref.glow_intensity = lerpf(0.55, 0.80, night)
+		env_ref.adjustment_saturation = lerpf(1.14, 0.90, night)
+		env_ref.adjustment_contrast = lerpf(1.16, 1.08, night)
+	for lamp_node in lamp_lights:
+		var omni := lamp_node as OmniLight3D
 		var near_car: bool = car != null and omni.global_position.distance_squared_to(car.global_position) < 260.0 * 260.0
-		omni.visible = night > 0.04 and near_car
-		omni.light_energy = 0.12 + night * 1.6
+		omni.visible = lamp > 0.03 and near_car
+		omni.light_energy = 0.10 + lamp * 1.7
 	for spot in headlights:
-		(spot as SpotLight3D).light_energy = 0.65 + night * 2.4
+		(spot as SpotLight3D).light_energy = 0.65 + lamp * 2.6
 	if home_beacon:
 		home_beacon.visible = true
 	if clock_label:

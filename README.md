@@ -25,16 +25,17 @@ Press Play / F5.
 village roadside chalets, frozen lake, pine forest, mountain pass, quarry, zone signs.
 10 challenges, levels, medals, credits/XP save, home/garage, minimap + GPS line.
 12 graphics keywords: procedural noise, normal maps, roughness, SSAO/SSIL,
-HDRI sky + reflection probes, soft shadows, lake reflection, snow SSS,
+procedural sky synced to the sun/moon path, soft shadows, lake ice shader,
 particles, volumetric fog, speed FOV, ACES colour grade.
 
 Web version: https://snow-rally.vercel.app
 
-## HDRI (CC0 Poly Haven Passendorf Snow)
-```bash
-mkdir -p assets/hdri && curl -L -o assets/hdri/passendorf_snow_1k.exr https://dl.polyhaven.org/file/ph-assets/HDRIs/exr/1k/passendorf_snow_1k.exr
-```
-Then run game, real winter sky reflections load automatically.
+## Sky / time of day
+Procedural sky driven by one sun path (batch 12): sunrise 06:48,
+sunset 18:42, moonlight at night; sky, fog, ambient, exposure,
+lamps and headlights all derive from solar elevation. The old
+Passendorf HDRI panorama is no longer loaded (it froze the sky at
+noon while the clock cycled); the file may still sit in assets/hdri.
 
 ## CC0 textures (Poly Haven)
 ```bash
