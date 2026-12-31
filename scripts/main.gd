@@ -2004,18 +2004,20 @@ func _build_roads() -> void:
 	ice.mesh = ice_mesh
 	ice.position = Vector3(-370, -3.55, 60)
 	ice.scale = Vector3(1.0, 1.0, 1.22)
-	var ice_mat := _mat(Color(0.58, 0.73, 0.82), 0.10, 0.0).duplicate() as StandardMaterial3D
-	ice_mat.metallic_specular = 1.0
-	ice.material_override = ice_mat
+	# Batch 11: procedural ice shader (voronoi cracks, snow drifts,
+	# shoreline blend) replaces flat material + 42 crack boxes.
+	var ice_shader := load("res://shaders/ice.gdshader") as Shader
+	if ice_shader != null:
+		var ice_mat := ShaderMaterial.new()
+		ice_mat.shader = ice_shader
+		ice.material_override = ice_mat
+	else:
+		var fallback := _mat(Color(0.58, 0.73, 0.82), 0.10, 0.0).duplicate() as StandardMaterial3D
+		fallback.metallic_specular = 1.0
+		ice.material_override = fallback
+	ice.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(ice)
-	var crack_mat := _mat(Color(0.30, 0.44, 0.54), 0.35)
-	var crack_rng := RandomNumberGenerator.new()
-	crack_rng.seed = 7
-	for i in 42:
-		var cx := -370.0 + crack_rng.randf_range(-165.0, 165.0)
-		var cz := 60.0 + crack_rng.randf_range(-205.0, 205.0)
-		var crack := _box(self, Vector3(crack_rng.randf_range(9.0, 34.0), 0.06, 0.32), Vector3(cx, -3.36, cz), crack_mat)
-		crack.rotation.y = crack_rng.randf() * TAU
+	print("lake_ice shader=", ice_shader != null, " crack_boxes_removed=42")
 	# Sparse orange poles replaced by the batch-3 delineator system.
 
 # --- Roadside density (loop batch 3) ---

@@ -1,5 +1,20 @@
 # Changelog
 
+## 2026-12-31 realism loop batch 11: lake ice shader
+- New shaders/ice.gdshader replaces the flat ice disc material and
+  the 42 separate crack box meshes (-42 draw calls, 1 shader draw).
+  World-space procedural: domain-warped two-scale voronoi pressure
+  cracks (frosted white edge, dark wet core), wind-stretched snow
+  drifts lying on the ice, deep-to-pale blue macro variation,
+  trapped-bubble speckle near camera, polished-ice roughness
+  (0.10-0.22) vs matte snow (0.85), fresnel sky sheen at grazing
+  angles, and a snowy shoreline blend at the disc rim so the lake
+  melts into the terrain instead of ending in a hard circle.
+- Verified: Godot 4.3 headless (lake_ice shader=true) + software-
+  render lake screenshot after a domain-warp pass (first cut read
+  like bathroom tiles), 0 shader/script errors. FPS gate is Ilyan's
+  run (Intel UHD); shader cost is per-pixel on one disc only.
+
 ## 2026-12-31 realism loop batch 9: surface physics
 - Grip is per wheel by surface now: packed road (within 7 m of a road
   centre), shoulder blend out to 24 m, deep snow beyond, lake ice
