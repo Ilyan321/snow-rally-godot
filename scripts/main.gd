@@ -240,7 +240,10 @@ func _build_environment() -> void:
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	e.fog_enabled = true
 	e.fog_light_color = Color(0.62, 0.76, 0.92)
-	e.fog_density = 0.00012
+	# Batch 10 aerial fog: 0.00038 hazes the 900 m+ ridge layers into
+	# depth (was 0.00012, backdrop read as flat cut-outs at full contrast).
+	e.fog_density = 0.00038
+	e.fog_sky_affect = 0.35
 	e.tonemap_exposure = 0.74
 	e.ambient_light_energy = 0.55
 	e.ambient_light_color = Color(0.62, 0.76, 1.0)
@@ -2426,7 +2429,7 @@ func _update_time_of_day(delta: float) -> void:
 		env_ref.ambient_light_energy = _lerp_keys(hour, hours, [0.24,0.24,0.46,0.55,0.60,0.52,0.40,0.26,0.24,0.24])
 		env_ref.tonemap_exposure = _lerp_keys(hour, hours, [0.88,0.88,0.77,0.74,0.72,0.74,0.81,0.88,0.88,0.88])
 		env_ref.fog_light_color = _lerp_color_keys(hour, hours, [Color(0.10,0.14,0.24),Color(0.10,0.14,0.24),Color(0.85,0.68,0.55),Color(0.62,0.76,0.92),Color(0.66,0.80,0.95),Color(0.70,0.74,0.88),Color(0.88,0.55,0.38),Color(0.16,0.20,0.34),Color(0.10,0.14,0.24),Color(0.10,0.14,0.24)])
-		env_ref.fog_density = 0.00012 + night * 0.00010
+		env_ref.fog_density = 0.00038 + night * 0.00012
 	if sky_mat_ref:
 		sky_mat_ref.sky_top_color = _lerp_color_keys(hour, hours, [Color(0.01,0.03,0.10),Color(0.01,0.03,0.10),Color(0.16,0.34,0.66),Color(0.02,0.22,0.62),Color(0.03,0.28,0.70),Color(0.05,0.24,0.60),Color(0.20,0.22,0.48),Color(0.02,0.05,0.16),Color(0.01,0.03,0.10),Color(0.01,0.03,0.10)])
 		sky_mat_ref.sky_horizon_color = _lerp_color_keys(hour, hours, [Color(0.08,0.11,0.20),Color(0.08,0.11,0.20),Color(0.98,0.72,0.48),Color(0.45,0.68,0.92),Color(0.55,0.76,0.95),Color(0.62,0.72,0.90),Color(0.98,0.52,0.30),Color(0.18,0.22,0.38),Color(0.08,0.11,0.20),Color(0.08,0.11,0.20)])
@@ -2453,7 +2456,7 @@ func _update_time_of_day(delta: float) -> void:
 		clock_label.text = "%02d:%02d  %s  (N)" % [hh, mm, phase]
 
 func _build_backdrop() -> void:
-	# Far forest ring + mountain ring via MultiMesh: map feels bigger, 3 draw calls.
+	# Far forest ring via MultiMesh (mountains are the batch 10 ridge mesh).
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 2026
 	var cone := CylinderMesh.new()
@@ -2469,44 +2472,26 @@ func _build_backdrop() -> void:
 	mm.instance_count = 650
 	for i in 650:
 		var a := rng.randf() * TAU
-		var r := rng.randf_range(660.0, 1020.0)
-		var sc := rng.randf_range(0.9, 2.1)
-		var basis := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(sc, sc * rng.randf_range(0.9, 1.5), sc))
-		mm.set_instance_transform(i, Transform3D(basis, Vector3(cos(a) * r, 6.0 * sc, sin(a) * r)))
+		# Batch 10 treeline: ring now hugs the ridge inner slope and each
+		# cone base is planted on _ridge_y (was r 660-1020 at flat y, so
+		# half the ring floated over the drop past the terrain rim).
+		var r := rng.randf_range(680.0, 860.0)
+		var sc := rng.randf_range(1.1, 2.2)
+		var sy := sc * rng.randf_range(0.9, 1.5)
+		var basis := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(sc, sy, sc))
+		var base_y := _ridge_y(a, r) - 4.0
+		mm.set_instance_transform(i, Transform3D(basis, Vector3(cos(a) * r, base_y + 7.5 * sy, sin(a) * r)))
 		mm.set_instance_color(i, Color(0.8, 0.95, 0.85).lerp(Color(0.45, 0.65, 0.55), rng.randf()))
 	var mmi := MultiMeshInstance3D.new()
 	mmi.multimesh = mm
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mmi.custom_aabb = AABB(Vector3(-1300, -100, -1300), Vector3(2600, 600, 2600))
 	add_child(mmi)
-	var peak := CylinderMesh.new()
-	peak.top_radius = 0.5
-	peak.bottom_radius = 95.0
-	peak.height = 240.0
-	peak.radial_segments = 7
-	peak.material = _mat(Color(0.42, 0.50, 0.62), 0.85)
-	var cap := CylinderMesh.new()
-	cap.top_radius = 0.4
-	cap.bottom_radius = 34.0
-	cap.height = 88.0
-	cap.radial_segments = 7
-	cap.material = _mat(Color(0.88, 0.91, 0.96), 0.72)
-	for pair in [[peak, 0.0], [cap, 76.0]]:
-		var pmm := MultiMesh.new()
-		pmm.transform_format = MultiMesh.TRANSFORM_3D
-		pmm.mesh = pair[0]
-		pmm.instance_count = 40
-		for i in 40:
-			var a := TAU * float(i) / 40.0 + rng.randf_range(-0.05, 0.05)
-			var r := rng.randf_range(880.0, 1180.0)
-			var sc := rng.randf_range(0.75, 1.55)
-			var basis := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(sc, sc, sc))
-			pmm.set_instance_transform(i, Transform3D(basis, Vector3(cos(a) * r, (105.0 + pair[1]) * sc, sin(a) * r)))
-		var pmmi := MultiMeshInstance3D.new()
-		pmmi.multimesh = pmm
-		pmmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		pmmi.custom_aabb = AABB(Vector3(-1300, -100, -1300), Vector3(2600, 600, 2600))
-		add_child(pmmi)
+	# Batch 10: backdrop peak/cap MultiMeshes deleted. They were the
+	# floating white diagonal plane NE of spawn: the pair loop re-rolled
+	# rng for the cap pass, so every snow cap landed at a different
+	# angle/radius/scale than its peak and hung in the sky on its own.
+	# The ridge mesh in _build_mountains replaces both cone systems.
 	# Roadside chalets: density along main street, skip spawn/home sightline.
 	var palette := [Color(0.42,0.30,0.20), Color(0.55,0.42,0.30), Color(0.38,0.30,0.24), Color(0.62,0.52,0.40)]
 	var win := _mat(Color(1, 0.79, 0.47), 0.4).duplicate() as StandardMaterial3D
@@ -2839,39 +2824,119 @@ func key_tapped(code: Key) -> bool:
 	key_was_down[code] = down
 	return down and not was
 
+# Batch 10 mountain backdrop (queue 12): two procedural ridge rings in
+# ONE flat-shaded vertex-colour mesh, replacing 26 peak cones + 26 caps
+# + 2 backdrop MultiMeshes (54 draw calls -> 1). Crest radius/height vary
+# with layered periodic sines so the silhouette has spurs, saddles and
+# crags instead of identical white cones; colour is baked per vertex:
+# dark treeline low, blue-grey rock on the steep bands, snow above a
+# wobbling snowline, far ring pre-hazed toward the fog colour. The
+# profile is shared with _ridge_y so the backdrop forest ring plants
+# its bases on the inner slope. No collision: backdrop only, terrain
+# rim (130 m at the square edge) still bounds driving.
+const _RIDGE_PROFILE := [
+	[-430.0, -0.06], [-310.0, 0.08], [-205.0, 0.30], [-115.0, 0.58],
+	[-45.0, 0.86], [0.0, 1.0], [85.0, 0.72], [200.0, 0.40], [350.0, -0.06],
+]
+
+func _ridge_crest(angle: float, far: bool) -> Vector2:
+	var n1 := sin(angle * 3.0 + 1.7) * 0.5 + sin(angle * 5.0 - 0.6) * 0.3 + sin(angle * 9.0 + 2.1) * 0.2
+	var n2 := sin(angle * 13.0 - 1.2) * 0.55 + sin(angle * 23.0 + 0.4) * 0.45
+	if far:
+		return Vector2(1420.0 + n1 * 150.0, 430.0 + n1 * 70.0 + maxf(n2, 0.0) * 60.0)
+	return Vector2(985.0 + n1 * 120.0, 255.0 + n1 * 55.0 + pow(maxf(n2, 0.0), 1.5) * 85.0)
+
+func _ridge_y(angle: float, r: float, far := false) -> float:
+	var crest := _ridge_crest(angle, far)
+	var d := r - crest.x
+	for k in _RIDGE_PROFILE.size() - 1:
+		var a: Array = _RIDGE_PROFILE[k]
+		var b: Array = _RIDGE_PROFILE[k + 1]
+		if d <= float(b[0]):
+			var t := clampf((d - float(a[0])) / (float(b[0]) - float(a[0])), 0.0, 1.0)
+			return lerpf(float(a[1]), float(b[1]), t) * crest.y
+	return -0.06 * crest.y
+
+func _ridge_color(y: float, crest_h: float, angle: float, far: bool) -> Color:
+	var frac := y / maxf(crest_h, 1.0)
+	var snowline := 0.66 + 0.08 * sin(angle * 7.0 + 0.8) + 0.05 * sin(angle * 17.0 - 2.0)
+	var c := Color(0.19, 0.25, 0.35).lerp(Color(0.76, 0.82, 0.90), smoothstep(snowline - 0.14, snowline + 0.20, frac))
+	# Wind-stripped steep band just under the crest reads as bare rock.
+	c = c.lerp(Color(0.13, 0.18, 0.26), 0.55 * smoothstep(0.52, 0.76, frac) * (1.0 - smoothstep(0.90, 1.0, frac)))
+	# Treeline: dark spruce green-blue fading out with altitude, so the
+	# forest ring and the slope read as one band instead of a hard edge.
+	c = c.lerp(Color(0.12, 0.23, 0.21), (1.0 - smoothstep(16.0, 72.0, y)) * 0.78)
+	if y < 2.0:
+		c = c.lerp(Color(0.60, 0.68, 0.80), 0.55)  # shadowed snow foothill
+	# Crag variation so flat facets do not band by height alone.
+	var v := 0.93 + 0.07 * sin(angle * 31.0 + y * 0.05)
+	c = Color(c.r * v, c.g * v, c.b * v)
+	if far:
+		c = c.lerp(Color(0.46, 0.56, 0.74), 0.34)  # pre-hazed aerial layer
+	return c
+
 func _build_mountains() -> void:
-	var rock := _mat(Color(0.34, 0.40, 0.50), 0.85)
-	var snow := _mat(Color(0.86, 0.90, 0.96), 0.72)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 31
-	for i in 26:
-		var angle := i * TAU / 26.0 + rng.randf_range(-0.08, 0.08)
-		var radius := rng.randf_range(760.0, 980.0)
-		var h := rng.randf_range(170.0, 320.0)
-		var peak := MeshInstance3D.new()
-		var cone := CylinderMesh.new()
-		cone.top_radius = 4.0
-		cone.bottom_radius = rng.randf_range(150.0, 240.0)
-		cone.height = h
-		cone.radial_segments = 7
-		peak.mesh = cone
-		peak.position = Vector3(cos(angle) * radius, h * 0.32, sin(angle) * radius)
-		peak.rotation.y = rng.randf() * TAU
-		peak.material_override = rock
-		peak.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(peak)
-		var cap := MeshInstance3D.new()
-		var cap_mesh := CylinderMesh.new()
-		cap_mesh.top_radius = 3.0
-		cap_mesh.bottom_radius = cone.bottom_radius * 0.38
-		cap_mesh.height = h * 0.38
-		cap_mesh.radial_segments = 7
-		cap.mesh = cap_mesh
-		cap.position = peak.position + Vector3(0, h * 0.31, 0)
-		cap.rotation.y = peak.rotation.y
-		cap.material_override = snow
-		cap.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(cap)
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var colors := PackedColorArray()
+	for far in [false, true]:
+		var segs := 180 if not far else 144
+		var rings: Array = []  # rings[i][k] = [pos, color]
+		for i in segs + 1:
+			var a := TAU * float(i) / float(segs)
+			var crest := _ridge_crest(a, far)
+			var ring: Array = []
+			for k in _RIDGE_PROFILE.size():
+				var off := float(_RIDGE_PROFILE[k][0])
+				var frac := float(_RIDGE_PROFILE[k][1])
+				# Spur jitter: mid-slope rings wander radially, crest and
+				# feet stay put so the silhouette and ground seam hold.
+				var spur := 0.0
+				if k > 0 and k < _RIDGE_PROFILE.size() - 1 and off != 0.0:
+					spur = sin(a * 17.0 + float(k) * 2.3) * 20.0
+				var r := crest.x + off + spur
+				var y := frac * crest.y
+				if frac > 0.0:
+					y += sin(a * 29.0 + float(k) * 1.7) * 4.5 * frac
+				ring.append([Vector3(cos(a) * r, y, sin(a) * r), _ridge_color(y, crest.y, a, far)])
+			rings.append(ring)
+		for i in segs:
+			for k in _RIDGE_PROFILE.size() - 1:
+				var quad := [rings[i][k], rings[i + 1][k], rings[i + 1][k + 1], rings[i][k + 1]]
+				for tri in [[0, 1, 2], [0, 2, 3]]:
+					var p0: Vector3 = quad[tri[0]][0]
+					var p1: Vector3 = quad[tri[1]][0]
+					var p2: Vector3 = quad[tri[2]][0]
+					var n := (p1 - p0).cross(p2 - p0)
+					if n.length() < 0.001:
+						continue
+					n = n.normalized()
+					var order: Array = tri
+					if n.y < 0.0:  # every profile slope faces up/outward
+						order = [tri[0], tri[2], tri[1]]
+						n = -n
+					for vi in order:
+						verts.append(quad[vi][0])
+						normals.append(n)
+						colors.append(quad[vi][1])
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_COLOR] = colors
+	var am := ArrayMesh.new()
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.roughness = 0.92
+	mat.metallic_specular = 0.18
+	var mi := MeshInstance3D.new()
+	mi.mesh = am
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.custom_aabb = AABB(Vector3(-2100, -60, -2100), Vector3(4200, 700, 4200))
+	add_child(mi)
+	print("ridge: verts=", verts.size(), " draw_calls=1 (was 54 cone/cap draws)")
 
 func _build_parked_cars() -> void:
 	var colors := [Color(0.62, 0.16, 0.14), Color(0.14, 0.28, 0.42), Color(0.16, 0.34, 0.26), Color(0.85, 0.62, 0.20), Color(0.30, 0.30, 0.32)]
