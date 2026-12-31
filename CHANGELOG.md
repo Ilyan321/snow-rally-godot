@@ -1,5 +1,38 @@
 # Changelog
 
+## 2026-12-31 realism loop batch 8: spray, exhaust, smoke look
+- Particles stop being hard square quads: one shared procedural soft
+  sprite (radial falloff, hash-broken edge) for spray, exhaust,
+  chimney smoke and snowfall, with colour-ramp fade in/out, growth
+  curve and slow tumble so puffs read as vapour.
+- Snow rooster tails from all four contact patches, thrown
+  backward/up/outward (rear pair carries the cloud, front finer),
+  world-space trails instead of riding with the car.
+- Spray is gated by driving, not just speed: drift slip and launch
+  wheelspin throw snow too, and surface scales it (packed road least,
+  deep snow most, lake/river ice barely any).
+- Exhaust vapour puffs with pedal work and rises buoyantly; chimney
+  smoke drifts with the wind. --spray hook forces full spray for
+  screenshots. +2 draw calls (front spray pair), ~500 particles total.
+- Verified: Godot 4.3 headless + software-render screenshot, 0 script
+  errors. FPS gate is Ilyan's run (Intel UHD).
+
+## 2026-12-31 realism loop batch 7: hero wheels + lights
+- Wheels finally move: detailed overlay wheels (lathe-profile tyre with
+  curved sidewalls, 40 chevron tread blocks, 5-spoke rim, hub, lug nuts,
+  brake disc, dark barrel) parented to the VehicleWheel3D nodes, so they
+  spin, steer and follow suspension over the hero glb's baked static
+  wheels, aligned to its arches (screenshot-verified, --cam=side hook).
+  Merged meshes: 4 draw calls per wheel instead of 21 for the old code
+  wheels (which were hidden entirely when the glb was present).
+- Brake lights flare with pedal force (and handbrake), reverse lamps
+  light when rolling backwards, H toggles blinking hazard markers.
+  Overlays show on both the glb and the code fallback body.
+- Wheel radius 0.43 to match the model; fallback arches/flares aligned
+  to the same wheelbase.
+- Verified: Godot 4.3 headless + software-render chase/side screenshots,
+  0 script errors. FPS gate is Ilyan's run (Intel UHD).
+
 ## 2026-12-31 realism loop batch 6: terrain truth
 - True terrain normals + tangents computed from the height grid (was
   PlaneMesh up-normals everywhere: slopes shaded flat, snow shader had

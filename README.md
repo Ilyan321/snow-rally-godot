@@ -9,6 +9,7 @@ Press Play / F5.
 
 ## Controls
 - WASD / arrows drive, Space handbrake, R reset
+- H hazard lights
 - C camera: chase -> hood -> driver (first-person interior, wheel turns with steering)
 - E start challenge at gold flag
 - M full map (labels, home/challenge/viewpoint icons), Esc close map

@@ -42,6 +42,18 @@ var _wheel_test_deg := -999.0
 # Batch 6 terrain: one cached noise (was a new FastNoiseLite per _height
 # call, ~78k allocations at startup).
 var _terrain_noise: FastNoiseLite
+# Batch 7 hero wheels/lights: overlay wheels spin+steer with the physics
+# wheels over the glb's baked static wheels; brake/reverse/hazard mats
+# are driven from pedal state in _process.
+var brake_light_mat: StandardMaterial3D
+var reverse_light_mat: StandardMaterial3D
+var hazard_light_mat: StandardMaterial3D
+var hazards_on := false
+var _side_test := false
+# Batch 8 spray/smoke look: one shared soft sprite for every particle
+# system (was hard square quads), colour-ramp fade + scale-curve growth.
+var _soft_sprite: ImageTexture
+var _spray_test := false
 
 func _ready() -> void:
 	_build_environment()
@@ -81,11 +93,17 @@ func _ready() -> void:
 	_build_home()
 	_build_reflection_probes()
 	for hx in [-90.0, -35.0, 75.0, 120.0]:
-		make_particles(self, Vector3(hx, 9.6, hx * 0.45), 55, 4.2, Color(0.78, 0.80, 0.82, 0.26), 0.85, 1.35, 0.42)
+		make_particles(self, Vector3(hx, 9.6, hx * 0.45), 55, 4.2, Color(0.78, 0.80, 0.82, 0.26), 1.15, 1.6, 0.42, Vector3(0.45, 1.0, 0.15), 10.0, 2.8, 0.25)
 	car = _build_car()
-	spray_emitters.append(make_particles(car, Vector3(-0.85, 0.25, -2.1), 110, 0.65, Color(0.94, 0.95, 0.96, 0.20), 0.07, 2.6, -4.5))
-	spray_emitters.append(make_particles(car, Vector3(0.85, 0.25, -2.1), 110, 0.65, Color(0.94, 0.95, 0.96, 0.20), 0.07, 2.6, -4.5))
-	exhaust_emitter = make_particles(car, Vector3(-0.62, 0.32, -2.62), 90, 1.15, Color(0.88, 0.90, 0.92, 0.16), 0.11, 1.15, 0.55)
+	# Batch 8: rooster tails from all four contact patches, thrown
+	# backward/up/outward; rear pair carries the cloud, front pair is
+	# finer. local_coords off in make_particles, so spray hangs in the
+	# world as a trail instead of riding rigidly with the car.
+	for sx in [-1.0, 1.0]:
+		spray_emitters.append(make_particles(car, Vector3(0.85 * sx, 0.16, -1.72), 170, 0.95, Color(0.95, 0.96, 0.97, 0.34), 0.42, 6.0, -3.4, Vector3(0.38 * sx, 0.62, -1.0), 24.0, 2.6, 1.4))
+		spray_emitters.append(make_particles(car, Vector3(0.85 * sx, 0.14, 1.32), 80, 0.7, Color(0.95, 0.96, 0.97, 0.24), 0.30, 4.6, -3.4, Vector3(0.30 * sx, 0.5, -1.0), 22.0, 2.2, 1.4))
+	# Cold exhaust vapour: drifts back, buoyantly rises, puffs grow.
+	exhaust_emitter = make_particles(car, Vector3(-0.62, 0.32, -2.62), 90, 1.5, Color(0.90, 0.92, 0.94, 0.22), 0.24, 2.4, 0.65, Vector3(0.0, 0.25, -1.0), 14.0, 3.2, 0.9)
 	engine_player = AudioStreamPlayer.new()
 	var wav := AudioStreamWAV.new()
 	wav.format = AudioStreamWAV.FORMAT_8_BITS
@@ -104,6 +122,9 @@ func _ready() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--cam="):
 			camera_mode = {"chase": 0, "hood": 1, "driver": 2}.get(arg.trim_prefix("--cam="), camera_mode)
+			_side_test = arg == "--cam=side"
+		elif arg == "--spray":
+			_spray_test = true
 		elif arg.begins_with("--wheel="):
 			_wheel_test_deg = float(arg.trim_prefix("--wheel="))
 		elif arg.begins_with("--at="):
@@ -862,6 +883,159 @@ func _loft_part(parent: Node3D, stations: Array, mat: Material) -> MeshInstance3
 	parent.add_child(mi)
 	return mi
 
+
+# Merge primitive/ArrayMesh parts ([mesh, Transform3D]) into one
+# ArrayMesh surface so a whole wheel is 3 draw calls, not 21.
+func _merged_mesh(parts: Array) -> ArrayMesh:
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	var idx := PackedInt32Array()
+	for part in parts:
+		var mesh: Mesh = part[0]
+		var xf: Transform3D = part[1]
+		var arrays: Array = mesh.surface_get_arrays(0)
+		var base := verts.size()
+		var pv: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var pn: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+		var pu: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+		for i in pv.size():
+			verts.append(xf * pv[i])
+			normals.append((xf.basis * pn[i]).normalized())
+			uvs.append(pu[i] if pu.size() == pv.size() else Vector2.ZERO)
+		var pi: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+		if pi.size() > 0:
+			for i in pi:
+				idx.append(base + i)
+		else:
+			for i in pv.size():
+				idx.append(base + i)
+	var out := []
+	out.resize(Mesh.ARRAY_MAX)
+	out[Mesh.ARRAY_VERTEX] = verts
+	out[Mesh.ARRAY_NORMAL] = normals
+	out[Mesh.ARRAY_TEX_UV] = uvs
+	out[Mesh.ARRAY_INDEX] = idx
+	var merged := ArrayMesh.new()
+	merged.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, out)
+	return merged
+
+# Tyre carcass: lathe profile (x offset, radius) revolved about the X
+# axle, so sidewalls curve into the tread instead of a flat cylinder.
+func _tyre_mesh() -> ArrayMesh:
+	var profile := [[-0.155, 0.285], [-0.170, 0.345], [-0.165, 0.400], [-0.120, 0.432], [0.0, 0.442], [0.120, 0.432], [0.165, 0.400], [0.170, 0.345], [0.155, 0.285]]
+	var seg := 30
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	var idx := PackedInt32Array()
+	for i in seg + 1:
+		var ang := TAU * float(i) / float(seg)
+		var dir := Vector3(0, sin(ang), cos(ang))
+		for j in profile.size():
+			var px: float = profile[j][0]
+			var pr: float = profile[j][1]
+			verts.append(Vector3(px, dir.y * pr, dir.z * pr))
+			# Profile slope tilts the normal on the sidewalls.
+			var j0 := maxi(j - 1, 0)
+			var j1 := mini(j + 1, profile.size() - 1)
+			var slope := (float(profile[j1][1]) - float(profile[j0][1])) / maxf(absf(float(profile[j1][0]) - float(profile[j0][0])), 0.001)
+			normals.append(Vector3(-slope, dir.y, dir.z).normalized())
+			uvs.append(Vector2(float(i) / float(seg) * 6.0, float(j) / float(profile.size() - 1)))
+	for i in seg:
+		for j in profile.size() - 1:
+			var a := i * profile.size() + j
+			var b := a + profile.size()
+			idx.append_array([a, b, a + 1, b, b + 1, a + 1])
+	var out := []
+	out.resize(Mesh.ARRAY_MAX)
+	out[Mesh.ARRAY_VERTEX] = verts
+	out[Mesh.ARRAY_NORMAL] = normals
+	out[Mesh.ARRAY_TEX_UV] = uvs
+	out[Mesh.ARRAY_INDEX] = idx
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, out)
+	return mesh
+
+# One detailed wheel as 3 merged meshes (tyre+tread, rim+spokes+hub,
+# brake disc). Child of VehicleWheel3D, so Godot's own wheel transform
+# gives spin, steering and suspension travel for free. side = +/-1 x.
+func _build_wheel_visual(wheel: VehicleWheel3D, side: float) -> void:
+	var root := Node3D.new()
+	root.name = "WheelVisual"
+	root.position.y = 0.45
+	wheel.add_child(root)
+	var tread_parts: Array = [[_tyre_mesh(), Transform3D.IDENTITY]]
+	for t in 20:
+		var ang := TAU * float(t) / 20.0
+		for half in [-1.0, 1.0]:
+			var block := BoxMesh.new()
+			block.size = Vector3(0.130, 0.022, 0.090)
+			var pos := Vector3(half * 0.082, sin(ang) * 0.435, cos(ang) * 0.435)
+			var basis := Basis(Vector3.RIGHT, -ang) * Basis(Vector3.UP, half * 0.38)
+			tread_parts.append([block, Transform3D(basis, pos)])
+	var tyre := MeshInstance3D.new()
+	tyre.name = "WheelTyre"
+	tyre.mesh = _merged_mesh(tread_parts)
+	tyre.material_override = _mat(Color(0.10, 0.105, 0.11), 0.74)
+	root.add_child(tyre)
+	var rim_parts: Array = []
+	var lip := TorusMesh.new()
+	lip.inner_radius = 0.245
+	lip.outer_radius = 0.295
+	lip.rings = 26
+	lip.ring_segments = 8
+	rim_parts.append([lip, Transform3D(Basis(Vector3.BACK, PI / 2.0), Vector3(side * 0.115, 0, 0))])
+	var barrel := CylinderMesh.new()
+	barrel.top_radius = 0.285
+	barrel.bottom_radius = 0.285
+	barrel.height = 0.20
+	barrel.radial_segments = 26
+	var barrel_mi := MeshInstance3D.new()
+	barrel_mi.name = "WheelBarrel"
+	barrel_mi.mesh = barrel
+	barrel_mi.rotation.z = PI / 2.0
+	barrel_mi.position = Vector3(side * 0.01, 0, 0)
+	barrel_mi.material_override = _mat(Color(0.16, 0.17, 0.18), 0.55, 0.6)
+	root.add_child(barrel_mi)
+	for spoke in 5:
+		var ang := TAU * float(spoke) / 5.0
+		var sp := BoxMesh.new()
+		sp.size = Vector3(0.055, 0.30, 0.085)
+		var pos := Vector3(side * 0.115, sin(ang) * 0.145, cos(ang) * 0.145)
+		rim_parts.append([sp, Transform3D(Basis(Vector3.RIGHT, -ang + PI / 2.0), pos)])
+	var hub := CylinderMesh.new()
+	hub.top_radius = 0.075
+	hub.bottom_radius = 0.075
+	hub.height = 0.07
+	hub.radial_segments = 16
+	rim_parts.append([hub, Transform3D(Basis(Vector3.BACK, PI / 2.0), Vector3(side * 0.125, 0, 0))])
+	for lug in 5:
+		var ang := TAU * float(lug) / 5.0 + 0.31
+		var nut := CylinderMesh.new()
+		nut.top_radius = 0.016
+		nut.bottom_radius = 0.016
+		nut.height = 0.03
+		nut.radial_segments = 6
+		rim_parts.append([nut, Transform3D(Basis(Vector3.BACK, PI / 2.0), Vector3(side * 0.16, sin(ang) * 0.045, cos(ang) * 0.045))])
+	var rim := MeshInstance3D.new()
+	rim.name = "WheelRim"
+	rim.mesh = _merged_mesh(rim_parts)
+	rim.material_override = _mat(Color(0.62, 0.64, 0.67), 0.28, 1.0)
+	root.add_child(rim)
+	var disc := CylinderMesh.new()
+	disc.top_radius = 0.185
+	disc.bottom_radius = 0.185
+	disc.height = 0.035
+	disc.radial_segments = 24
+	var disc_mi := MeshInstance3D.new()
+	disc_mi.name = "WheelDisc"
+	disc_mi.mesh = disc
+	disc_mi.rotation.z = PI / 2.0
+	disc_mi.position = Vector3(side * 0.045, 0, 0)
+	disc_mi.material_override = _mat(Color(0.42, 0.43, 0.45), 0.42, 1.0)
+	root.add_child(disc_mi)
+
 func _build_car() -> VehicleBody3D:
 	var body := VehicleBody3D.new()
 	body.position = Vector3(40, 2.0, 205)
@@ -957,7 +1131,7 @@ func _build_car() -> VehicleBody3D:
 			_box(body, Vector3(0.03, 1.02, 0.045), Vector3(sx * 1.02, 0.58, dz), black)
 		for hz in [0.45, -0.72]:
 			_box(body, Vector3(0.05, 0.07, 0.34), Vector3(sx * 1.04, 0.92, hz), black)
-		for wz in [1.55, -1.55]:
+		for wz in [1.52, -1.52]:
 			_box(body, Vector3(0.14, 0.22, 1.18), Vector3(sx * 1.03, 0.52, wz), black)
 		_box(body, Vector3(0.06, 0.10, 4.55), Vector3(sx * 1.02, 0.30, 0), black)
 	var seat_mat := _mat(Color(0.16, 0.13, 0.11), 0.95)
@@ -990,7 +1164,7 @@ func _build_car() -> VehicleBody3D:
 	# Loop2 hero detail: flares, trim, lenses, wipers, exhaust, skid plate.
 	var chrome := _mat(Color(0.91, 0.93, 0.94), 0.05, 1.0)
 	for sx in [-1.0, 1.0]:
-		for wz in [1.55, -1.55]:
+		for wz in [1.52, -1.52]:
 			var flare := MeshInstance3D.new()
 			var torus := TorusMesh.new()
 			torus.inner_radius = 0.46
@@ -1050,10 +1224,10 @@ func _build_car() -> VehicleBody3D:
 	col.shape = shape
 	col.position = Vector3(0, 0.8, 0)
 	body.add_child(col)
-	for pos in [Vector3(-0.85, 0.1, 1.55), Vector3(0.85, 0.1, 1.55), Vector3(-0.85, 0.1, -1.55), Vector3(0.85, 0.1, -1.55)]:
+	for pos in [Vector3(-0.86, 0.1, 1.52), Vector3(0.86, 0.1, 1.52), Vector3(-0.86, 0.1, -1.52), Vector3(0.86, 0.1, -1.52)]:
 		var wheel := VehicleWheel3D.new()
 		wheel.position = pos
-		wheel.wheel_radius = 0.42
+		wheel.wheel_radius = 0.43
 		wheel.wheel_friction_slip = 2.6
 		wheel.suspension_travel = 0.24
 		wheel.suspension_max_force = 9000.0
@@ -1063,32 +1237,7 @@ func _build_car() -> VehicleBody3D:
 		wheel.use_as_steering = pos.z > 0
 		wheel.use_as_traction = true
 		body.add_child(wheel)
-		var mesh := MeshInstance3D.new()
-		var cyl := CylinderMesh.new()
-		cyl.top_radius = 0.42
-		cyl.bottom_radius = 0.42
-		cyl.height = 0.36
-		mesh.mesh = cyl
-		mesh.rotation.z = PI / 2
-		mesh.material_override = _mat(Color(0.12, 0.13, 0.14), 0.70, 0.0)
-		wheel.add_child(mesh)
-		var rim := MeshInstance3D.new()
-		var rim_mesh := CylinderMesh.new()
-		rim_mesh.top_radius = 0.24
-		rim_mesh.bottom_radius = 0.24
-		rim_mesh.height = 0.34
-		rim_mesh.radial_segments = 18
-		rim.mesh = rim_mesh
-		rim.rotation.z = PI / 2
-		rim.material_override = _mat(Color(0.84, 0.85, 0.87), 0.20, 1.0)
-		wheel.add_child(rim)
-		for spoke in 5:
-			var sp := _box(wheel, Vector3(0.36, 0.09, 0.42), Vector3.ZERO, _mat(Color(0.20, 0.21, 0.22), 0.6, 0.4))
-			sp.rotation.x = spoke * TAU / 5.0
-		for tread in 14:
-			var ang := tread * TAU / 14.0
-			var tb := _box(wheel, Vector3(0.38, 0.09, 0.16), Vector3(0, sin(ang) * 0.43, cos(ang) * 0.43), _mat(Color(0.10, 0.11, 0.12), 0.72))
-			tb.rotation.x = -ang
+		_build_wheel_visual(wheel, signf(pos.x))
 	var model_path := ""
 	if ResourceLoader.exists("res://assets/models/private_test.glb"):
 		model_path = "res://assets/models/private_test.glb"
@@ -1096,6 +1245,10 @@ func _build_car() -> VehicleBody3D:
 		model_path = "res://assets/models/hero_suv.glb"
 	if model_path != "":
 		for node in body.find_children("*", "MeshInstance3D", true, false):
+			# Wheel visuals stay: they spin/steer over the glb's baked
+			# static wheels, aligned to its measured wheel centres.
+			if node.get_parent().get_parent() is VehicleWheel3D:
+				continue
 			node.visible = false
 		var model_scene: PackedScene = load(model_path)
 		var model_inst: Node3D = model_scene.instantiate()
@@ -1108,6 +1261,25 @@ func _build_car() -> VehicleBody3D:
 			# flip put the grille at the rear (chase cam saw the front).
 			model_inst.rotation.y = 0
 		body.add_child(model_inst)
+	# Brake / reverse / hazard light overlays: built after the model
+	# swap so they show on both the glb and the code fallback body.
+	brake_light_mat = _mat(Color(0.42, 0.04, 0.04), 0.3).duplicate() as StandardMaterial3D
+	brake_light_mat.emission_enabled = true
+	brake_light_mat.emission = Color(1.0, 0.08, 0.06)
+	brake_light_mat.emission_energy_multiplier = 0.5
+	reverse_light_mat = _mat(Color(0.75, 0.78, 0.80), 0.3).duplicate() as StandardMaterial3D
+	reverse_light_mat.emission_enabled = true
+	reverse_light_mat.emission = Color(1.0, 0.98, 0.92)
+	reverse_light_mat.emission_energy_multiplier = 0.15
+	hazard_light_mat = _mat(Color(0.65, 0.38, 0.05), 0.3).duplicate() as StandardMaterial3D
+	hazard_light_mat.emission_enabled = true
+	hazard_light_mat.emission = Color(1.0, 0.55, 0.08)
+	hazard_light_mat.emission_energy_multiplier = 0.2
+	for sx in [-1.0, 1.0]:
+		_box(body, Vector3(0.38, 0.13, 0.06), Vector3(sx * 0.58, 0.98, -2.32), brake_light_mat)
+		_box(body, Vector3(0.16, 0.09, 0.06), Vector3(sx * 0.22, 0.82, -2.34), reverse_light_mat)
+		_box(body, Vector3(0.05, 0.09, 0.22), Vector3(sx * 0.98, 0.80, 2.05), hazard_light_mat)
+		_box(body, Vector3(0.05, 0.09, 0.22), Vector3(sx * 0.98, 0.80, -2.05), hazard_light_mat)
 	_build_interior(body)
 	return body
 
@@ -1347,7 +1519,29 @@ func _process(delta: float) -> void:
 		if _wheel_test_deg > -900.0:
 			wheel_angle = deg_to_rad(_wheel_test_deg)
 		steering_wheel.transform.basis = Basis(Vector3(0, 0.41, -0.91).normalized(), wheel_angle)
-	if camera_mode == 0:
+	# Brake lights flare with pedal force, reverse lamps light when
+	# actually rolling backwards, H toggles hazards (amber blink).
+	if brake_light_mat:
+		var braking := clampf(brake_smooth / 30.0, 0.0, 1.0)
+		if Input.is_key_pressed(KEY_SPACE):
+			braking = maxf(braking, 0.85)
+		brake_light_mat.emission_energy_multiplier = lerpf(0.5, 4.2, braking)
+	if reverse_light_mat:
+		var fwd := car.global_transform.basis.z.dot(car.linear_velocity)
+		reverse_light_mat.emission_energy_multiplier = 3.2 if fwd < -0.4 else 0.15
+	if key_tapped(KEY_H):
+		hazards_on = not hazards_on
+		if garage_label:
+			garage_label.text = "Hazards %s (H)" % ("on" if hazards_on else "off")
+	if hazard_light_mat:
+		var blink := hazards_on and int(Time.get_ticks_msec() / 420) % 2 == 0
+		hazard_light_mat.emission_energy_multiplier = 3.4 if blink else 0.2
+	if _side_test:
+		# Screenshot hook only (--cam=side): profile view for wheel/arch
+		# alignment checks, not part of the C cycle.
+		camera.global_position = car.global_position + car.global_transform.basis.x * 7.5 + Vector3.UP * 1.1
+		camera.look_at(car.global_position + Vector3.UP * 0.7)
+	elif camera_mode == 0:
 		var desired := car.global_position - car.global_transform.basis.z * 8.0 + Vector3.UP * 3.0
 		var cam_t := 1.0 - exp(-7.5 * delta)
 		camera.global_position = camera.global_position.lerp(desired, cam_t)
@@ -1427,11 +1621,30 @@ func _process(delta: float) -> void:
 			beacon.visible = false
 	if snow_particles:
 		snow_particles.global_position = car.global_position + Vector3(0, 30, 0)
-	var spray_ratio := clampf((speed_ms - 4.0) / 18.0, 0.0, 1.0)
+	# Batch 8 spray gating: speed rooster tail + drift slip + launch
+	# wheelspin, scaled by surface (packed road throws least, deep
+	# snow most, lake/river ice barely any). One corridor distance
+	# check per frame, no per-particle cost.
+	var lateral := absf(car.global_transform.basis.x.dot(car.linear_velocity))
+	var spray_ratio := clampf((speed_ms - 3.5) / 16.0, 0.0, 1.0)
+	spray_ratio = maxf(spray_ratio, clampf((lateral - 2.0) / 7.0, 0.0, 1.0))
+	if absf(throttle_smooth) > 0.75 and speed_ms < 7.0:
+		spray_ratio = maxf(spray_ratio, 0.8)
+	var car_xz := Vector2(car.global_position.x, car.global_position.z)
+	var road_d := 1e9
+	for seg in _ROAD_CORRIDORS:
+		road_d = minf(road_d, _seg_dist(car_xz, seg[0], seg[1]))
+	var surface := lerpf(0.45, 1.0, smoothstep(7.0, 26.0, road_d))
+	if car_xz.distance_to(Vector2(-370, 60)) < 185.0 or _seg_dist(car_xz, _RIVER_A, _RIVER_B) < 13.0:
+		surface = 0.18
+	spray_ratio *= surface
+	if _spray_test:
+		spray_ratio = 1.0
 	for emitter in spray_emitters:
 		(emitter as GPUParticles3D).amount_ratio = spray_ratio
 	if exhaust_emitter:
-		exhaust_emitter.amount_ratio = 0.35 + clampf(speed_ms / 30.0, 0.0, 0.65)
+		# Vapour puffs with pedal work, not just road speed.
+		exhaust_emitter.amount_ratio = clampf(0.30 + absf(throttle_smooth) * 0.55 + speed_ms / 45.0, 0.0, 1.0)
 	_minimap_accum += delta
 	var minimap := get_node_or_null("CanvasLayer/Minimap")
 	if minimap and (_minimap_accum >= (1.0 / 30.0 if map_open else 1.0 / 15.0) or map_open != _minimap_was_full):
@@ -1929,8 +2142,10 @@ func _build_snow() -> void:
 	pm.emission_box_extents = Vector3(70, 25, 70)
 	particles.process_material = pm
 	var quad := QuadMesh.new()
-	quad.size = Vector2(0.055, 0.055)
-	var qm := _mat(Color(1, 1, 1, 0.55), 1.0).duplicate() as StandardMaterial3D
+	quad.size = Vector2(0.075, 0.075)
+	var qm := StandardMaterial3D.new()
+	qm.albedo_color = Color(1, 1, 1, 0.55)
+	qm.albedo_texture = _soft_particle_texture()
 	qm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	qm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	qm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
@@ -2386,28 +2601,75 @@ func _build_reflection_probes() -> void:
 		add_child(probe)
 
 
-func make_particles(parent: Node3D, pos: Vector3, amount: int, lifetime: float, color: Color, size: float, velocity: float, gravity_y: float) -> GPUParticles3D:
+func _soft_particle_texture() -> ImageTexture:
+	# One shared 64x64 soft puff: radial falloff broken up by a fixed
+	# hash so overlapping sprites do not read as identical circles.
+	# Generated once in code, no binary asset to ship.
+	if _soft_sprite:
+		return _soft_sprite
+	var img := Image.create(64, 64, false, Image.FORMAT_RGBA8)
+	for y in 64:
+		for x in 64:
+			var d := Vector2(x - 31.5, y - 31.5).length() / 31.5
+			var wobble := 0.82 + 0.18 * sin(float(x) * 12.9898 + float(y) * 78.233)
+			var a := clampf(1.0 - d * wobble, 0.0, 1.0)
+			img.set_pixel(x, y, Color(1, 1, 1, pow(a, 1.7)))
+	_soft_sprite = ImageTexture.create_from_image(img)
+	return _soft_sprite
+
+
+func make_particles(parent: Node3D, pos: Vector3, amount: int, lifetime: float, color: Color, size: float, velocity: float, gravity_y: float, dir := Vector3(0, 1, 0), spread := 32.0, grow := 2.4, damping := 0.0) -> GPUParticles3D:
+	# Batch 8: soft sprite + alpha fade in/out over life + growth
+	# curve + slow tumble, so spray/smoke read as vapour, not squares
+	# popping in and out. Still one draw call per emitter.
 	var particles := GPUParticles3D.new()
 	particles.amount = amount
 	particles.lifetime = lifetime
 	particles.position = pos
 	particles.visibility_aabb = AABB(Vector3(-30, -10, -30), Vector3(60, 40, 60))
+	particles.local_coords = false
 	var pm := ParticleProcessMaterial.new()
-	pm.direction = Vector3(0, 1, 0)
-	pm.spread = 32.0
+	pm.direction = dir.normalized()
+	pm.spread = spread
 	pm.initial_velocity_min = velocity * 0.55
 	pm.initial_velocity_max = velocity
 	pm.gravity = Vector3(0.35, gravity_y, 0.12)
+	pm.damping_min = damping * 0.7
+	pm.damping_max = damping
 	pm.scale_min = 0.7
-	pm.scale_max = 1.5
+	pm.scale_max = 1.4
+	pm.angle_min = -180.0
+	pm.angle_max = 180.0
+	pm.angular_velocity_min = -35.0
+	pm.angular_velocity_max = 35.0
+	var ramp := Gradient.new()
+	ramp.offsets = PackedFloat32Array([0.0, 0.18, 0.65, 1.0])
+	ramp.colors = PackedColorArray([
+		Color(color.r, color.g, color.b, 0.0),
+		color,
+		Color(color.r, color.g, color.b, color.a * 0.75),
+		Color(color.r, color.g, color.b, 0.0)])
+	var ramp_tex := GradientTexture1D.new()
+	ramp_tex.gradient = ramp
+	pm.color_ramp = ramp_tex
+	var curve := Curve.new()
+	curve.max_value = 4.0
+	curve.add_point(Vector2(0.0, 0.35))
+	curve.add_point(Vector2(0.45, 1.0))
+	curve.add_point(Vector2(1.0, grow))
+	var curve_tex := CurveTexture.new()
+	curve_tex.curve = curve
+	pm.scale_curve = curve_tex
 	particles.process_material = pm
 	var quad := QuadMesh.new()
 	quad.size = Vector2(size, size)
 	var qm := StandardMaterial3D.new()
-	qm.albedo_color = color
+	qm.albedo_texture = _soft_particle_texture()
+	qm.vertex_color_use_as_albedo = true
 	qm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	qm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	qm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	qm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	quad.material = qm
 	particles.draw_pass_1 = quad
 	parent.add_child(particles)
