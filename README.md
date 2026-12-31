@@ -10,7 +10,7 @@ Press Play / F5.
 ## Controls
 - WASD / arrows drive, Space handbrake, R reset to nearest road
 - T cycle tyres (snow/ice/studded/all-terrain): grip differs on packed
-  road, deep snow and ice; surface shown under the speedo
+  road, deep snow and ice; surface shown on the speedo dial
 - H hazard lights
 - C camera: chase -> hood -> driver (first-person interior, wheel turns with steering)
 - E start challenge at gold flag
@@ -19,6 +19,22 @@ Press Play / F5.
 - Home/garage: east of spawn, gold beacon + HOME sign, driveway from main road at z=232, G near home
 - G garage panel, B buy Kestrel Hatch R, P paint cycle
 - 1/2/3 quality Balanced/High/Ultra
+
+## HUD (batch 13)
+Arc speedometer bottom-right (scripts/speedo.gd): needle, gold
+progress arc, ticks/numbers 0-200 with redline from 160, digital
+km/h and current surface on the dial; redraws throttled to ~15 Hz
+and only when the shown speed/surface changes. FPS counter is a
+small dark chip above the dial; title, clock, challenge and prompt
+text sit on flat dark backing chips. Minimap unchanged.
+
+## Audio (batch 14)
+All procedural, generated in code, no audio files. Engine loop with
+an idle/load pitch curve (revs with pedal at low speed, road speed
+takes over), wind noise rising in volume/pitch with speed, and tyre
+noise crossfaded by surface: packed-road rumble, deep-snow crunch,
+quiet ice hiss, plus drift scrub. Layer gains are constants at the
+top of the audio section in scripts/main.gd if levels need tuning.
 
 ## Content
 1.2 km playable valley + MultiMesh backdrop forest/mountain ring to ~1.2 km radius,

@@ -62,6 +62,23 @@ var _spray_test := false
 var _surface_name := "Packed road"
 var _spray_surface := 0.45
 var _deep_factor := 0.0
+# Batch 14 audio: centre surface weights (road/deep/ice) crossfade
+# the three tyre-noise loops, so tone follows the same blended
+# classification as grip and spray.
+var _surf_road_w := 1.0
+var _surf_deep_w := 0.0
+var _surf_ice_w := 0.0
+var wind_player: AudioStreamPlayer
+var tyre_road_player: AudioStreamPlayer
+var tyre_deep_player: AudioStreamPlayer
+var tyre_ice_player: AudioStreamPlayer
+var _engine_db := -22.0
+var _engine_pitch_state := 0.70
+var _wind_db := -60.0
+var _wind_pitch_state := 0.75
+var _tyre_road_db := -60.0
+var _tyre_deep_db := -60.0
+var _tyre_ice_db := -60.0
 
 func _ready() -> void:
 	_build_environment()
@@ -112,20 +129,7 @@ func _ready() -> void:
 		spray_emitters.append(make_particles(car, Vector3(0.85 * sx, 0.14, 1.32), 80, 0.7, Color(0.95, 0.96, 0.97, 0.24), 0.30, 4.6, -3.4, Vector3(0.30 * sx, 0.5, -1.0), 22.0, 2.2, 1.4))
 	# Cold exhaust vapour: drifts back, buoyantly rises, puffs grow.
 	exhaust_emitter = make_particles(car, Vector3(-0.62, 0.32, -2.62), 90, 1.5, Color(0.90, 0.92, 0.94, 0.22), 0.24, 2.4, 0.65, Vector3(0.0, 0.25, -1.0), 14.0, 3.2, 0.9)
-	engine_player = AudioStreamPlayer.new()
-	var wav := AudioStreamWAV.new()
-	wav.format = AudioStreamWAV.FORMAT_8_BITS
-	wav.mix_rate = 22050
-	var data := PackedByteArray()
-	for i in 22050:
-		data.append(128 + int(52.0 * sin(TAU * 55.0 * float(i) / 22050.0) + 24.0 * sin(TAU * 110.0 * float(i) / 22050.0)))
-	wav.data = data
-	wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
-	wav.loop_end = 22050
-	engine_player.stream = wav
-	engine_player.volume_db = -24.0
-	add_child(engine_player)
-	engine_player.play()
+	_build_audio()
 	camera_mode = clampi(int(save_data.get("camera", 0)), 0, 2)
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--cam="):
@@ -133,6 +137,10 @@ func _ready() -> void:
 			_side_test = arg == "--cam=side"
 		elif arg == "--spray":
 			_spray_test = true
+		elif arg.begins_with("--speedo="):
+			# Screenshot/test hook: --speedo=87 holds the dial needle.
+			if speedo:
+				speedo.test_kmh = float(arg.trim_prefix("--speedo="))
 		elif arg.begins_with("--hour="):
 			# Screenshot/test hook: --hour=18.6 sets the clock.
 			day_time = clampf(float(arg.trim_prefix("--hour=")) / 24.0, 0.0, 0.999)
@@ -167,6 +175,152 @@ func _ready() -> void:
 	for check in [["road_centre", Vector2(40, 205)], ["shoulder", Vector2(54, 205)], ["deep_snow", Vector2(140, 300)], ["lake_ice", Vector2(-370, 60)], ["river_ice", Vector2(410, 395)]]:
 		var s := _surface_at(check[1], check_tyre)
 		print("surface_check ", check[0], " tyre=", check_tyre, " name=", s["name"], " grip=", snappedf(float(s["grip"]), 0.01), " deep=", snappedf(float(s["deep"]), 0.01), " spray=", snappedf(float(s["spray"]), 0.01))
+
+# Batch 14 procedural audio layers: engine (existing 55+110 Hz loop,
+# now with an idle/load pitch curve), wind noise that rises with
+# speed, and three tyre-noise loops crossfaded by surface weight
+# (packed road low rumble, deep snow soft crunch, ice quiet hiss).
+# All generated in code, no binary assets. Volumes/pitch are smoothed
+# every frame with plain math, no allocations in the update.
+const _WIND_GAIN := 0.20
+const _TYRE_ROAD_GAIN := 0.14
+const _TYRE_DEEP_GAIN := 0.22
+const _TYRE_ICE_GAIN := 0.06
+func _noise_loop(seconds: float, coeff: float, bright: float, grain: float, seed_value: int, swell_cycles: float = 0.0) -> AudioStreamWAV:
+	# White noise through a one-pole lowpass in generation; coeff sets
+	# the tone (small = dark rumble, large = bright hiss), bright adds
+	# raw white on top, grain amplitude-modulates for snow crunch.
+	# The head is crossfaded from the tail continuation so the loop
+	# point has no click. 16-bit, 22050 Hz, peak-normalised.
+	var rate := 22050
+	var count := int(seconds * float(rate))
+	var fade := rate / 4
+	var raw := PackedFloat32Array()
+	raw.resize(count + fade)
+	var state := seed_value
+	var y := 0.0
+	var peak := 0.001
+	for i in count + fade:
+		state = (state * 1103515245 + 12345) & 0x7fffffff
+		var white := float(state) / 1073741824.0 - 1.0
+		y += coeff * (white - y)
+		var v := (y + bright * white) * (1.0 + grain * (absf(white) - 0.5))
+		raw[i] = v
+		peak = maxf(peak, absf(v))
+	var data := PackedByteArray()
+	data.resize(count * 2)
+	var norm := 0.82 / peak
+	var sum_sq := 0.0
+	for i in count:
+		var v := raw[i]
+		if i < fade:
+			v = lerpf(raw[count + i], raw[i], float(i) / float(fade))
+		if swell_cycles > 0.0:
+			v *= 0.78 + 0.22 * sin(TAU * swell_cycles * float(i) / float(count))
+		v = clampf(v * norm, -1.0, 1.0)
+		sum_sq += v * v
+		data.encode_s16(i * 2, int(v * 32767.0))
+	print("audio_loop coeff=", coeff, " seconds=", seconds, " rms_db=", snappedf(linear_to_db(sqrt(sum_sq / float(count))), 0.1))
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = rate
+	wav.data = data
+	wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	wav.loop_end = count
+	return wav
+
+
+func _audio_player(stream: AudioStream, volume_db: float) -> AudioStreamPlayer:
+	var player := AudioStreamPlayer.new()
+	player.stream = stream
+	player.volume_db = volume_db
+	add_child(player)
+	player.play()
+	return player
+
+
+func _build_audio() -> void:
+	engine_player = AudioStreamPlayer.new()
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_8_BITS
+	wav.mix_rate = 22050
+	var data := PackedByteArray()
+	for i in 22050:
+		data.append(128 + int(52.0 * sin(TAU * 55.0 * float(i) / 22050.0) + 24.0 * sin(TAU * 110.0 * float(i) / 22050.0)))
+	wav.data = data
+	wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	wav.loop_end = 22050
+	engine_player.stream = wav
+	engine_player.volume_db = _engine_db
+	engine_player.pitch_scale = _engine_pitch_state
+	add_child(engine_player)
+	engine_player.play()
+	# Wind: dark whoosh with a slow baked swell, silent at low speed.
+	wind_player = _audio_player(_noise_loop(3.0, 0.12, 0.02, 0.0, 1234567, 2.0), -60.0)
+	# Tyre surfaces: road rumble, deep-snow crunch, ice hiss.
+	tyre_road_player = _audio_player(_noise_loop(2.0, 0.05, 0.01, 0.15, 7654321), -60.0)
+	tyre_deep_player = _audio_player(_noise_loop(2.0, 0.30, 0.16, 0.9, 24681357), -60.0)
+	tyre_ice_player = _audio_player(_noise_loop(2.0, 0.65, 0.22, 0.0, 13579246), -60.0)
+	print("audio layers engine=55hz wind=3.0s tyre_road/deep/ice=2.0s mix_rate=22050 players=5")
+	# Verify the mix curves numerically at known speed/surface points
+	# (like sun_check/surface_check); actual loudness needs Ilyan ears.
+	for check in [[0.0, 1.0, 0.0, 0.0], [14.0, 1.0, 0.0, 0.0], [28.0, 1.0, 0.0, 0.0], [14.0, 0.0, 1.0, 0.0], [14.0, 0.0, 0.0, 1.0], [42.0, 1.0, 0.0, 0.0]]:
+		var spd := float(check[0])
+		print("audio_check speed_ms=", spd, " wind_db=", snappedf(_amp_db(_wind_amp(spd)), 0.1), " tyre_road_db=", snappedf(_amp_db(_tyre_amp(spd, _TYRE_ROAD_GAIN, float(check[1]))), 0.1), " tyre_deep_db=", snappedf(_amp_db(_tyre_amp(spd, _TYRE_DEEP_GAIN, float(check[2]))), 0.1), " tyre_ice_db=", snappedf(_amp_db(_tyre_amp(spd, _TYRE_ICE_GAIN, float(check[3]))), 0.1), " engine_pitch_cruise=", snappedf(_engine_pitch(spd, 0.4), 0.01), " engine_pitch_load=", snappedf(_engine_pitch(spd, 1.0), 0.01))
+
+
+func _amp_db(amp: float) -> float:
+	return -60.0 if amp <= 0.001 else maxf(linear_to_db(amp), -60.0)
+
+
+func _wind_amp(speed_ms: float) -> float:
+	# Nothing below ~22 km/h, then rises faster than linear.
+	return pow(clampf((speed_ms - 6.0) / 36.0, 0.0, 1.0), 1.5) * _WIND_GAIN
+
+
+func _tyre_amp(speed_ms: float, gain: float, weight: float) -> float:
+	return clampf(speed_ms / 16.0, 0.0, 1.0) * gain * weight
+
+
+func _engine_pitch(speed_ms: float, throttle: float) -> float:
+	# Idle 0.70, revs rise with pedal load at low speed (launch feel),
+	# road speed takes over with a steeper-than-linear curve.
+	var rpm := clampf(speed_ms / 46.0, 0.0, 1.0)
+	return clampf(0.70 + 1.15 * pow(rpm, 1.35) + 0.28 * absf(throttle) * (1.0 - rpm * 0.6), 0.70, 2.10)
+
+
+func _update_audio(delta: float, speed_ms: float, lateral: float) -> void:
+	if not engine_player:
+		return
+	var k_vol := 1.0 - exp(-5.0 * delta)
+	var k_pitch := 1.0 - exp(-7.0 * delta)
+	var sf := clampf(speed_ms / 45.0, 0.0, 1.0)
+	# Engine: pitch by load curve, volume swells a little with pedal.
+	_engine_pitch_state = lerpf(_engine_pitch_state, _engine_pitch(speed_ms, throttle_smooth), k_pitch)
+	_engine_db = lerpf(_engine_db, -22.0 + 4.0 * absf(throttle_smooth) + 2.0 * sf, k_vol)
+	engine_player.pitch_scale = _engine_pitch_state
+	engine_player.volume_db = _engine_db
+	# Wind: volume and pitch both climb with speed.
+	_wind_db = lerpf(_wind_db, _amp_db(_wind_amp(speed_ms)), k_vol)
+	_wind_pitch_state = lerpf(_wind_pitch_state, 0.75 + 0.85 * sf, k_pitch)
+	if wind_player:
+		wind_player.volume_db = _wind_db
+		wind_player.pitch_scale = _wind_pitch_state
+	# Tyres: crossfade by surface weight; drift scrub lifts road/ice.
+	var scrub := 1.0 + 0.6 * clampf(lateral / 9.0, 0.0, 1.0)
+	_tyre_road_db = lerpf(_tyre_road_db, _amp_db(_tyre_amp(speed_ms, _TYRE_ROAD_GAIN, _surf_road_w) * scrub), k_vol)
+	_tyre_deep_db = lerpf(_tyre_deep_db, _amp_db(_tyre_amp(speed_ms, _TYRE_DEEP_GAIN, _surf_deep_w)), k_vol)
+	_tyre_ice_db = lerpf(_tyre_ice_db, _amp_db(_tyre_amp(speed_ms, _TYRE_ICE_GAIN, _surf_ice_w) * scrub), k_vol)
+	if tyre_road_player:
+		tyre_road_player.volume_db = _tyre_road_db
+		tyre_road_player.pitch_scale = clampf(0.70 + speed_ms / 28.0, 0.70, 1.90)
+	if tyre_deep_player:
+		tyre_deep_player.volume_db = _tyre_deep_db
+		tyre_deep_player.pitch_scale = clampf(0.65 + speed_ms / 34.0, 0.65, 1.70)
+	if tyre_ice_player:
+		tyre_ice_player.volume_db = _tyre_ice_db
+		tyre_ice_player.pitch_scale = clampf(0.90 + speed_ms / 30.0, 0.90, 2.00)
+
 
 func _noise_texture(freq: float, contrast: float = 0.55) -> NoiseTexture2D:
 	var key := "%.4f|%.3f" % [freq, contrast]
@@ -458,6 +612,8 @@ func _surface_at(p: Vector2, tyre: String) -> Dictionary:
 	return {
 		"grip": grip,
 		"deep": deep_w,
+		"road": road_w,
+		"ice": ice_w,
 		"spray": road_w * 0.45 + deep_w * 1.0 + ice_w * 0.18,
 		"name": surf_name,
 	}
@@ -1514,6 +1670,9 @@ func _physics_process(delta: float) -> void:
 	var centre_surf := _surface_at(Vector2(car.global_position.x, car.global_position.z), tyre_name)
 	_surface_name = str(centre_surf["name"])
 	_spray_surface = float(centre_surf["spray"])
+	_surf_road_w = float(centre_surf["road"])
+	_surf_deep_w = float(centre_surf["deep"])
+	_surf_ice_w = float(centre_surf["ice"])
 	# Deep snow bogs the car: drag opposing horizontal velocity,
 	# scaled by how much deep snow the wheels are in. Capped and
 	# faded at crawl speed so it can always climb back to the road;
@@ -1699,17 +1858,13 @@ func _process(delta: float) -> void:
 		camera.h_offset = 0.0
 		camera.fov = lerpf(camera.fov, 66.0 if camera_mode == 1 else 68.0, 1.0 - exp(-6.0 * delta))
 		camera.look_at(car.global_transform * look)
-	if speed_label:
-		speed_label.text = "%d km/h" % int(car.linear_velocity.length() * 3.6)
-	if surface_label and surface_label.text != _surface_name:
-		surface_label.text = _surface_name
+	if speedo:
+		speedo.set_state(car.linear_velocity.length() * 3.6, _surface_name, delta)
 	if speed_blur:
 		(speed_blur.material as ShaderMaterial).set_shader_parameter("strength", clampf((speed_ms - 15.0) / 18.0, 0.0, 1.0) * (0.35 if camera_mode == 2 else 1.0))
 	_update_dynamic_resolution(delta)
 	if fps_label:
 		fps_label.text = "%d FPS  Q%d  %d%%" % [Engine.get_frames_per_second(), quality_level, int(round(_dyn_scale * 100.0))]
-	if engine_player:
-		engine_player.pitch_scale = 0.75 + clampf(car.linear_velocity.length() / 42.0, 0.0, 1.7)
 	for item in collectibles:
 		if not item["taken"] and Vector2(car.global_position.x, car.global_position.z).distance_to(Vector2(item["pos"].x, item["pos"].z)) < 9.0:
 			item["taken"] = true
@@ -1781,6 +1936,7 @@ func _process(delta: float) -> void:
 	if exhaust_emitter:
 		# Vapour puffs with pedal work, not just road speed.
 		exhaust_emitter.amount_ratio = clampf(0.30 + absf(throttle_smooth) * 0.55 + speed_ms / 45.0, 0.0, 1.0)
+	_update_audio(delta, speed_ms, lateral)
 	_minimap_accum += delta
 	var minimap := get_node_or_null("CanvasLayer/Minimap")
 	if minimap and (_minimap_accum >= (1.0 / 30.0 if map_open else 1.0 / 15.0) or map_open != _minimap_was_full):
@@ -1800,10 +1956,12 @@ func _process(delta: float) -> void:
 			prompt_label.text = "Home %dm east - follow gold beacon" % int(home_dist)
 		else:
 			prompt_label.text = ""
+		prompt_label.visible = prompt_label.text != ""
 
 
-var speed_label: Label
-var surface_label: Label
+# Batch 13: arc speedo dial (scripts/speedo.gd) replaces the plain
+# speed + surface labels; untyped like the minimap script handle.
+var speedo
 var save_data := {"name": "Ilyan", "level": 1, "xp": 0, "credits": 2500, "medals": {}}
 var garage_label: Label
 var engine_player: AudioStreamPlayer
@@ -2295,18 +2453,26 @@ func _build_snow() -> void:
 	snow_particles = particles
 	add_child(particles)
 
+# Batch 13: flat dark backing chip behind a HUD label (solid colour,
+# rounded corners, no gradient/glow). The label hugs its text, so the
+# chip never shows as an empty box wider than the words.
+func _hud_chip(label: Label, alpha: float = 0.62) -> void:
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.07, 0.09, 0.11, alpha)
+	style.corner_radius_top_left = 6
+	style.corner_radius_top_right = 6
+	style.corner_radius_bottom_left = 6
+	style.corner_radius_bottom_right = 6
+	style.content_margin_left = 10.0
+	style.content_margin_right = 10.0
+	style.content_margin_top = 5.0
+	style.content_margin_bottom = 5.0
+	label.add_theme_stylebox_override("normal", style)
+
+
 func _build_hud() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
-	speed_label = Label.new()
-	speed_label.text = "0 km/h"
-	speed_label.add_theme_font_size_override("font_size", 42)
-	speed_label.add_theme_color_override("font_color", Color(0.96, 0.94, 0.89))
-	speed_label.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	speed_label.position = Vector2(-190, -90)
-	speed_label.add_theme_color_override("font_shadow_color", Color(0.05, 0.06, 0.08, 0.85))
-	speed_label.add_theme_constant_override("shadow_offset_x", 2)
-	speed_label.add_theme_constant_override("shadow_offset_y", 2)
 	speed_blur = ColorRect.new()
 	speed_blur.set_anchors_preset(Control.PRESET_FULL_RECT)
 	speed_blur.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -2316,27 +2482,26 @@ func _build_hud() -> void:
 	blur_mat.shader = blur_shader
 	speed_blur.material = blur_mat
 	layer.add_child(speed_blur)
-	layer.add_child(speed_label)
-	# Batch 9: surface readout tucked under the speedo, same left edge.
-	surface_label = Label.new()
-	surface_label.text = "Packed road"
-	surface_label.add_theme_font_size_override("font_size", 18)
-	surface_label.add_theme_color_override("font_color", Color(0.85, 0.80, 0.68))
-	surface_label.add_theme_color_override("font_shadow_color", Color(0.05, 0.06, 0.08, 0.85))
-	surface_label.add_theme_constant_override("shadow_offset_x", 2)
-	surface_label.add_theme_constant_override("shadow_offset_y", 2)
-	surface_label.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	surface_label.position = Vector2(-190, -42)
-	layer.add_child(surface_label)
+	# Batch 13: arc speedo dial bottom-right (needle, gold progress
+	# arc, digital km/h, surface name on the dial). Redraw throttled
+	# inside speedo.gd; replaces the old speed/surface text stack.
+	speedo = Control.new()
+	speedo.set_script(load("res://scripts/speedo.gd"))
+	speedo.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	speedo.position = Vector2(-244, -244)
+	speedo.size = Vector2(228, 228)
+	speedo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(speedo)
 	fps_label = Label.new()
 	fps_label.text = "-- FPS  Q1"
-	fps_label.add_theme_font_size_override("font_size", 20)
+	fps_label.add_theme_font_size_override("font_size", 16)
 	fps_label.add_theme_color_override("font_color", Color(0.85, 0.68, 0.28))
 	fps_label.add_theme_color_override("font_shadow_color", Color(0.05, 0.06, 0.08, 0.9))
 	fps_label.add_theme_constant_override("shadow_offset_x", 2)
 	fps_label.add_theme_constant_override("shadow_offset_y", 2)
 	fps_label.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	fps_label.position = Vector2(-190, -125)
+	fps_label.position = Vector2(-244, -282)
+	_hud_chip(fps_label)
 	layer.add_child(fps_label)
 	var minimap := Control.new()
 	minimap.set_script(load("res://scripts/minimap.gd"))
@@ -2352,7 +2517,8 @@ func _build_hud() -> void:
 	challenge_label.add_theme_constant_override("shadow_offset_x", 2)
 	challenge_label.add_theme_constant_override("shadow_offset_y", 2)
 	challenge_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	challenge_label.position = Vector2(-260, 22)
+	challenge_label.position = Vector2(-270, 16)
+	_hud_chip(challenge_label, 0.55)
 	layer.add_child(challenge_label)
 	garage_label = Label.new()
 	garage_label.text = ""
@@ -2361,7 +2527,7 @@ func _build_hud() -> void:
 	garage_label.add_theme_color_override("font_shadow_color", Color(0.05, 0.06, 0.08, 0.9))
 	garage_label.add_theme_constant_override("shadow_offset_x", 2)
 	garage_label.add_theme_constant_override("shadow_offset_y", 2)
-	garage_label.position = Vector2(24, 256)
+	garage_label.position = Vector2(24, 292)
 	layer.add_child(garage_label)
 	var title := Label.new()
 	title.text = "SNOW RALLY"
@@ -2370,7 +2536,8 @@ func _build_hud() -> void:
 	title.add_theme_color_override("font_shadow_color", Color(0.05, 0.06, 0.08, 0.9))
 	title.add_theme_constant_override("shadow_offset_x", 2)
 	title.add_theme_constant_override("shadow_offset_y", 2)
-	title.position = Vector2(24, 18)
+	title.position = Vector2(18, 12)
+	_hud_chip(title)
 	layer.add_child(title)
 	clock_label = Label.new()
 	clock_label.text = "08:38  Morning"
@@ -2379,7 +2546,8 @@ func _build_hud() -> void:
 	clock_label.add_theme_color_override("font_shadow_color", Color(0.05,0.06,0.08,0.9))
 	clock_label.add_theme_constant_override("shadow_offset_x", 2)
 	clock_label.add_theme_constant_override("shadow_offset_y", 2)
-	clock_label.position = Vector2(24, 226)
+	clock_label.position = Vector2(18, 248)
+	_hud_chip(clock_label)
 	layer.add_child(clock_label)
 	prompt_label = Label.new()
 	prompt_label.text = ""
@@ -2390,6 +2558,8 @@ func _build_hud() -> void:
 	prompt_label.add_theme_constant_override("shadow_offset_y", 2)
 	prompt_label.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	prompt_label.position = Vector2(-220, -64)
+	_hud_chip(prompt_label, 0.55)
+	prompt_label.visible = false
 	layer.add_child(prompt_label)
 
 

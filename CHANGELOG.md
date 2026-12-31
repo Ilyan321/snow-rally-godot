@@ -1,5 +1,57 @@
 # Changelog
 
+## 2026-12-31 realism loop batch 14: procedural audio layers
+- Sound is layered now, all generated in code (no binary assets):
+  the existing 55+110 Hz engine loop, a 3 s wind-noise loop, and
+  three 2 s tyre-noise loops. Noise is white noise through a
+  one-pole lowpass in generation (coeff sets tone), 16-bit
+  22050 Hz, peak-normalised, head crossfaded from the tail so
+  loops have no click.
+- Wind: dark whoosh with a slow baked swell, silent below
+  ~22 km/h, volume and pitch climb faster than linear with speed.
+- Tyres crossfade by the batch 9 surface weights (road/deep/ice
+  now returned by _surface_at): packed road low rumble, deep snow
+  louder soft crunch (brighter + grain modulation), ice quiet
+  smooth hiss. Shoulder blends road/deep naturally; drift lateral
+  slip adds scrub on road/ice. Tyre pitch rises with speed.
+- Engine pitch is no longer linear in speed: idle 0.70, pedal load
+  revs it at low speed (launch feel), road speed takes over on a
+  pow-1.35 curve to ~1.85 at top speed; volume swells slightly
+  with pedal. All volume/pitch changes are exp-smoothed per frame
+  (no zipper/clicks), plain math, no allocations in the update.
+  Five AudioStreamPlayers total; no draw calls, negligible CPU.
+- Startup prints verify the mix numerically (audio_loop RMS per
+  layer, audio_check volume/pitch at known speed/surface points).
+  Verified: Godot 4.3 headless exit 0, 0 script errors. Actual
+  loudness/tone is unverified by ear on this VM; gains are named
+  constants (_WIND_GAIN, _TYRE_*_GAIN) for one-line tuning after
+  Ilyan listens.
+
+## 2026-12-31 realism loop batch 13: HUD speedo dial + styled panels
+- New scripts/speedo.gd: proper arc speedometer bottom-right
+  replacing the plain speed/surface text stack. Flat solid dark
+  disc, thin gold rim, ivory ticks every 10 and numbers every 20
+  (0-200, redline segment from 160), gold progress arc, needle
+  that eases toward real speed, digital km/h and the batch 9
+  surface name on the dial. No gradients/glow.
+- Redraw discipline for Intel UHD: set_state() is called per frame
+  but queue_redraw fires at most ~15 Hz and only when the shown
+  speed or surface changed; parked car = zero redraws. One canvas
+  item replaces two labels, so HUD draw cost does not grow.
+- FPS counter restyled as a small dark chip above the dial; title,
+  clock, challenge and prompt labels get flat dark backing chips
+  (StyleBoxFlat, hug the text). Prompt chip hides when the prompt
+  is empty; clock moved below the minimap so its chip clears it,
+  garage text shifted down to match. Minimap untouched, all keys
+  and HUD behaviour otherwise identical.
+- Test hook: --speedo=87 holds the needle for screenshots.
+- Verified: Godot 4.3 headless exit 0, 0 script errors (pre-existing
+  dummy-renderer 'm null' errors unchanged) + software-render frame
+  at --speedo=87 (shot-batch13-hud.png): dial, gold arc, needle,
+  digital, surface and chips all legible, no overlaps after a
+  270->240 degree sweep fix for the 0/200 numbers. FPS gate is
+  Ilyan's run (Intel UHD).
+
 ## 2026-12-31 realism loop batch 12: light/time coherence
 - One sun path drives everything: solar elevation for the hour
   (sunrise 06:48, sunset 18:42, peak 52 degrees) now derives sun
